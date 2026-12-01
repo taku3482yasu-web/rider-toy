@@ -1,0 +1,468 @@
+// 仮面ライダーおもちゃウェブ（バンダイ公式）から商品情報を取得して data/toys.json を更新する。
+//
+// 使い方:
+//   node scrape.mjs                       … 通常実行（一覧を全ページ見て、新商品だけ詳細を取得）
+//   node scrape.mjs --max-pages 1 --limit 12 --max-details 5   … 試運転用
+//
+// 方針（事前調査の結果）:
+//   - robots.txt は存在しない（404）ので禁止パスはない。起動時に毎回確認し、禁止されていたら取得しない。
+//   - 一覧の limit は 500 まで効く。limit=100 なら全 1,500 件強が約 16 リクエストで取れるので、
+//     一覧は毎回全ページ見る（深いページの商品の価格・状態の変化も拾えるため）。
+//   - カードの tag_xxx クラスに作品コード・カテゴリコードが入っており、作品別・カテゴリ別一覧の結果と
+//     一致することを確認済み。なので作品・カテゴリはタグから紐づける（作品別に一覧を回すより大幅に少ない
+//     リクエストで済む）。
+//   - 詳細ページは「まだ詳細を取っていない商品」だけ取る。
+//   - 1 回でも取得に失敗したら（リトライ後）何も書き込まずに終了する。
+
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import * as cheerio from 'cheerio';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = path.resolve(__dirname, '..');
+const DATA_DIR = path.join(ROOT, 'data');
+const TOYS_PATH = path.join(DATA_DIR, 'toys.json');
+const META_PATH = path.join(DATA_DIR, 'meta.json');
+const RIDERS_PATH = path.join(ROOT, 'riders.json');
+
+const ORIGIN = 'https://toy.bandai.co.jp';
+const LIST_PATH = '/ja/series/rider/item/';
+const USER_AGENT =
+  'RiderToyInfoBot/1.0 (+https://github.com/; fan-made toy catalog, 1 request/sec, once a day)';
+const INTERVAL_MS = 1200;
+const RETRIES = 3;
+
+const CATEGORY_CODES = ['belt', 'narikiri', 'linkitem', 'figure', 'sofvi', 'csm', 'superbest', 'henshinsoundcard', 'other'];
+// 1 商品に複数のカテゴリタグが付くので、代表カテゴリはこの優先順で決める
+const CATEGORY_PRIORITY = ['belt', 'csm', 'superbest', 'henshinsoundcard', 'figure', 'sofvi', 'linkitem', 'narikiri', 'other'];
+
+// ---------- 引数 ----------
+function parseArgs(argv) {
+  const opts = { maxPages: Infinity, limit: 100, maxDetails: Infinity };
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    const next = () => Number(argv[++i]);
+    if (a === '--max-pages') opts.maxPages = next();
+    else if (a === '--limit') opts.limit = next();
+    else if (a === '--max-details') opts.maxDetails = next();
+    else throw new Error(`不明な引数: ${a}`);
+  }
+  return opts;
+}
+
+// ---------- 日付 ----------
+function todayJST() {
+  const d = new Date(Date.now() + 9 * 3600 * 1000);
+  return d.toISOString().slice(0, 10);
+}
+// 「2027年03月13日」→「2027-03-13」
+function toIsoDate(text) {
+  const m = /(\d{4})年(\d{1,2})月(\d{1,2})日/.exec(text || '');
+  if (!m) return null;
+  return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
+}
+function toPrice(text) {
+  const m = /([\d,]+)円/.exec(text || '');
+  return m ? Number(m[1].replace(/,/g, '')) : null;
+}
+
+// ---------- 通信（間隔・リトライ・robots） ----------
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+let lastRequestAt = 0;
+
+class HttpError extends Error {
+  constructor(status, url) {
+    super(`HTTP ${status}: ${url}`);
+    this.status = status;
+  }
+}
+
+async function fetchText(url) {
+  let lastErr;
+  for (let attempt = 1; attempt <= RETRIES; attempt++) {
+    const wait = lastRequestAt + INTERVAL_MS - Date.now();
+    if (wait > 0) await sleep(wait);
+    lastRequestAt = Date.now();
+    try {
+      const res = await fetch(url, {
+        headers: { 'User-Agent': USER_AGENT, 'Accept-Language': 'ja' },
+        signal: AbortSignal.timeout(30000),
+      });
+      if (res.status === 404) throw new HttpError(404, url); // リトライしない
+      if (!res.ok) throw new HttpError(res.status, url);
+      return await res.text();
+    } catch (err) {
+      if (err instanceof HttpError && err.status === 404) throw err;
+      lastErr = err;
+      console.warn(`  取得失敗 (${attempt}/${RETRIES}) ${url}: ${err.message}`);
+      if (attempt < RETRIES) await sleep(INTERVAL_MS * attempt * 3);
+    }
+  }
+  throw lastErr;
+}
+
+let disallowRules = [];
+async function loadRobots() {
+  try {
+    const txt = await fetchText(`${ORIGIN}/robots.txt`);
+    let applies = false;
+    for (const raw of txt.split(/\r?\n/)) {
+      const line = raw.replace(/#.*/, '').trim();
+      const m = /^([\w-]+)\s*:\s*(.*)$/.exec(line);
+      if (!m) continue;
+      const key = m[1].toLowerCase();
+      if (key === 'user-agent') applies = m[2] === '*' || /RiderToyInfoBot/i.test(m[2]);
+      else if (key === 'disallow' && applies && m[2]) disallowRules.push(m[2]);
+    }
+    console.log(`robots.txt: 禁止パス ${disallowRules.length} 件`);
+  } catch (err) {
+    if (err instanceof HttpError && err.status === 404) console.log('robots.txt: なし（制限なし）');
+    else throw err;
+  }
+}
+function allowed(url) {
+  const p = new URL(url).pathname;
+  return !disallowRules.some((rule) => p.startsWith(rule));
+}
+async function politeFetch(url) {
+  if (!allowed(url)) throw new Error(`robots.txt で禁止されているため取得しません: ${url}`);
+  return fetchText(url);
+}
+
+// ---------- 一覧ページ ----------
+function listUrl(page, limit) {
+  return `${ORIGIN}${LIST_PATH}?p=${page}&brand=&c=&limit=${limit}&ofg=&ofl=&q=`;
+}
+
+function parseList(html) {
+  const $ = cheerio.load(html);
+
+  // 作品のプルダウン（公式が持っている作品コード一覧）
+  const brands = {};
+  $('select[name="brand"] option').each((_, el) => {
+    const code = $(el).attr('value');
+    if (code) brands[code] = $(el).text().trim();
+  });
+
+  const total = Number(($('.search_cnt').text().match(/全(\d+)件/) || [])[1] || 0);
+  const lastPage = Math.max(
+    1,
+    ...$('.box_pager a')
+      .map((_, el) => Number((/[?&]p=(\d+)/.exec($(el).attr('href') || '') || [])[1] || 0))
+      .get()
+  );
+
+  const items = [];
+  $('li.productList').each((_, li) => {
+    const $li = $(li);
+    const href = $li.children('a').first().attr('href') || '';
+    const abs = new URL(href, `${ORIGIN}${LIST_PATH}`).href;
+
+    let id;
+    let url;
+    let hasDetailPage;
+    const m = /\/item\/01_(\d+)\//.exec(abs);
+    const pb = /p-bandai\.jp\/item\/item-(\d+)/.exec(abs);
+    if (m) {
+      id = m[1];
+      url = `${ORIGIN}${LIST_PATH}01_${id}/`;
+      hasDetailPage = true;
+    } else if (pb) {
+      // 公式サイト内に個別ページがなく、プレミアムバンダイへ直接リンクしている商品
+      id = `pb${pb[1]}`;
+      url = abs;
+      hasDetailPage = false;
+    } else {
+      console.warn(`  商品IDが読めないカードをスキップ: ${href}`);
+      return;
+    }
+
+    const tags = $li
+      .find('.color_tags .tag')
+      .map((_, t) => {
+        const cls = ($(t).attr('class') || '').split(/\s+/).find((c) => c.startsWith('tag_'));
+        return cls ? { code: cls.slice(4), label: $(t).text().trim() } : null;
+      })
+      .get();
+    const statusEl = $li.find('.tag_status').filter((_, t) => !$(t).hasClass('limited')).first();
+    const isPremiumBandai =
+      $li.find('.tag_status.limited').length > 0 || tags.some((t) => t.code === 'p-bandai') || !!pb;
+
+    const dates = {};
+    $li.find('p.date').each((_, p) => {
+      const [label, value] = $(p).text().split('：');
+      if (label && value) dates[label.trim()] = toIsoDate(value);
+    });
+
+    const img = $li.find('img').first().attr('src');
+    items.push({
+      id,
+      url,
+      hasDetailPage,
+      name: $li.find('p.ttl').text().trim(),
+      tags,
+      status: statusEl.length ? statusEl.text().trim() : null,
+      isPremiumBandai,
+      price: toPrice($li.find('p.price').text()),
+      releaseDate: dates['発売日'] ?? null,
+      preorderStart: dates['予約開始'] ?? null,
+      preorderEnd: dates['予約終了'] ?? null,
+      image: img ? new URL(img, ORIGIN).href : null,
+    });
+  });
+
+  return { brands, total, lastPage, items };
+}
+
+// ---------- 詳細ページ ----------
+function parseDetail(html) {
+  const $ = cheerio.load(html);
+  const $d = $('.item_detail');
+  if (!$d.length) throw new Error('詳細ページの形式が想定と違います（.item_detail がない）');
+
+  const images = [];
+  $d.find('a[data-fancybox="js-fancybox-itemImgGalleryGroup"]').each((_, a) => {
+    const href = $(a).attr('href');
+    if (href && !images.includes(href)) images.push(new URL(href, ORIGIN).href);
+  });
+
+  const spec = {};
+  $d.find('.price p').each((_, p) => {
+    const label = $(p).find('.price_label').text().trim();
+    const value = $(p).text().split('：').slice(1).join('：').trim();
+    if (label) spec[label] = value;
+  });
+
+  // 説明文: <br> を改行にしてテキスト化（HTML ソース側の改行は捨てる。残すと 1 行ごとに空行ができる）
+  const descHtml = ($d.find('.description').first().html() || '')
+    .replace(/\r?\n/g, '')
+    .replace(/<br\s*\/?>/gi, '\n');
+  const descText = cheerio
+    .load(`<div>${descHtml}</div>`)('div')
+    .text()
+    .split('\n')
+    .map((s) => s.trim())
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+
+  // ［セット内容］ の段落を取り出す（空行まで）
+  const contents = [];
+  let description = descText;
+  const sm = /[［\[]セット内容[］\]]\n([\s\S]*?)(?:\n\n|$)/.exec(descText);
+  if (sm) {
+    for (const line of sm[1].split('\n')) {
+      const t = line.replace(/^[・･\-]\s*/, '').trim();
+      if (t) contents.push(t);
+    }
+    description = (descText.slice(0, sm.index) + descText.slice(sm.index + sm[0].length))
+      .replace(/\n{3,}/g, '\n\n')
+      .trim();
+  }
+
+  return {
+    name: $d.find('.item_title').text().trim() || null,
+    price: toPrice(spec['価格']),
+    releaseDate: toIsoDate(spec['発売日']),
+    preorderStart: toIsoDate(spec['予約開始']),
+    preorderEnd: toIsoDate(spec['予約終了']),
+    age: spec['対象年齢'] || null,
+    description,
+    contents,
+    images,
+  };
+}
+
+// ---------- 組み立て ----------
+function pickRider(tags, brandCodes) {
+  const riderTags = tags.filter((t) => brandCodes.has(t.code));
+  return {
+    rider: riderTags[0]?.code ?? null,
+    riderName: riderTags[0]?.label ?? null,
+    riders: riderTags.map((t) => t.code),
+  };
+}
+// 公式でカテゴリタグが付いていない商品（約2割）は、商品名から推定する
+const NAME_RULES = [
+  [/^CSM|COMPLETE SELECTION/i, 'csm'],
+  [/^SUPER BEST/i, 'superbest'],
+  [/HENSHIN SOUND CARD/i, 'henshinsoundcard'],
+  [/変身ベルト|ドライバー|ベルト/, 'belt'],
+  [/ソフビ/, 'sofvi'],
+  [/フィギュア|Figuarts|^TAF|装動|掌動|SO-DO|SHODO/i, 'figure'],
+  [/^DX/, 'narikiri'],
+];
+function pickCategory(tags, name) {
+  const cats = [...new Set(tags.map((t) => t.code).filter((c) => CATEGORY_CODES.includes(c)))];
+  if (!cats.length) {
+    const hit = NAME_RULES.find(([re]) => re.test(name || ''));
+    return { category: hit ? hit[1] : 'other', categories: [hit ? hit[1] : 'other'], categoryGuessed: !!hit };
+  }
+  const primary = CATEGORY_PRIORITY.find((c) => cats.includes(c)) ?? 'other';
+  return { category: primary, categories: cats, categoryGuessed: false };
+}
+
+const WATCHED = ['name', 'price', 'releaseDate', 'preorderStart', 'preorderEnd', 'status', 'isPremiumBandai', 'rider', 'category'];
+
+async function main() {
+  const opts = parseArgs(process.argv.slice(2));
+  const today = todayJST();
+  console.log(`== 取得開始 ${today} (limit=${opts.limit}) ==`);
+
+  const riders = JSON.parse(await fs.readFile(RIDERS_PATH, 'utf8'));
+  const riderCodes = new Set(riders.map((r) => r.code));
+
+  let existing = [];
+  try {
+    existing = JSON.parse(await fs.readFile(TOYS_PATH, 'utf8'));
+  } catch {
+    console.log('toys.json がないので初回取得として全件を取ります');
+  }
+  const byId = new Map(existing.map((t) => [t.id, t]));
+  // 初回（データが空）は全部が「新しい」扱いになってしまうので、firstSeen を空にして NEW にしない
+  const isInitial = existing.length === 0;
+
+  await loadRobots();
+
+  // 1) 一覧を全ページ
+  const listed = new Map();
+  let brands = {};
+  let lastPage = 1;
+  for (let page = 1; page <= Math.min(lastPage, opts.maxPages); page++) {
+    const html = await politeFetch(listUrl(page, opts.limit));
+    const parsed = parseList(html);
+    if (page === 1) {
+      brands = parsed.brands;
+      lastPage = parsed.lastPage;
+      console.log(`一覧: 全${parsed.total}件 / ${lastPage}ページ`);
+      if (!parsed.items.length) throw new Error('一覧から商品が 1 件も読めません（ページの形式が変わった可能性）');
+    }
+    for (const it of parsed.items) if (!listed.has(it.id)) listed.set(it.id, it);
+    console.log(`  p${page}: ${parsed.items.length}件`);
+  }
+
+  // マスターにない作品コードを警告（新作ライダーが始まったら riders.json に追加する）
+  const brandCodes = new Set(Object.keys(brands));
+  const unknownRiders = [...brandCodes].filter((c) => !riderCodes.has(c)).map((c) => ({ code: c, name: brands[c] }));
+  for (const u of unknownRiders) {
+    console.warn(`::warning::riders.json にない作品コードがあります: ${u.code}（${u.name}）→「その他」に入ります`);
+  }
+
+  // 2) 新規・変更をマージ
+  const newIds = [];
+  const result = new Map(byId);
+  for (const it of listed.values()) {
+    const old = byId.get(it.id);
+    const base = {
+      id: it.id,
+      name: it.name,
+      ...pickRider(it.tags, brandCodes),
+      ...pickCategory(it.tags, it.name),
+      price: it.price,
+      releaseDate: it.releaseDate,
+      preorderStart: it.preorderStart,
+      preorderEnd: it.preorderEnd,
+      status: it.status,
+      isPremiumBandai: it.isPremiumBandai,
+      url: it.url,
+    };
+    if (!old) {
+      if (!isInitial) newIds.push(it.id);
+      result.set(it.id, {
+        ...base,
+        age: null,
+        description: '',
+        contents: [],
+        images: it.image ? [it.image] : [],
+        hasDetailPage: it.hasDetailPage,
+        detailFetchedAt: null,
+        firstSeen: isInitial ? null : today,
+        updatedAt: today,
+      });
+    } else {
+      const changed = WATCHED.filter((k) => JSON.stringify(old[k]) !== JSON.stringify(base[k]));
+      const merged = { ...old, ...base };
+      // 一覧に発売日が出ていなくても詳細で取れていたら残す
+      if (!base.releaseDate && old.releaseDate) merged.releaseDate = old.releaseDate;
+      if (changed.length && !(changed.length === 1 && changed[0] === 'releaseDate' && !base.releaseDate)) {
+        merged.updatedAt = today;
+        console.log(`  更新 ${it.id} ${it.name}: ${changed.join(', ')}`);
+      }
+      result.set(it.id, merged);
+    }
+  }
+  if (newIds.length) console.log(`新しい商品: ${newIds.length}件`);
+
+  // 3) 詳細を取っていない商品だけ詳細ページを取得（新しい ID から）
+  const needDetail = [...result.values()]
+    .filter((t) => t.hasDetailPage && !t.detailFetchedAt)
+    .sort((a, b) => Number(b.id) - Number(a.id))
+    .slice(0, opts.maxDetails);
+  console.log(`詳細ページ取得: ${needDetail.length}件`);
+  let n = 0;
+  for (const t of needDetail) {
+    n++;
+    try {
+      const d = parseDetail(await politeFetch(t.url));
+      Object.assign(t, {
+        name: d.name || t.name,
+        price: d.price ?? t.price,
+        releaseDate: d.releaseDate ?? t.releaseDate,
+        preorderStart: d.preorderStart ?? t.preorderStart,
+        preorderEnd: d.preorderEnd ?? t.preorderEnd,
+        age: d.age,
+        description: d.description,
+        contents: d.contents,
+        images: d.images.length ? d.images : t.images,
+        detailFetchedAt: today,
+      });
+    } catch (err) {
+      if (err instanceof HttpError && err.status === 404) {
+        console.warn(`  詳細ページなし(404) ${t.id}: 一覧の情報だけ使います`);
+        t.hasDetailPage = false;
+        continue;
+      }
+      throw err;
+    }
+    if (n % 50 === 0) console.log(`  …${n}/${needDetail.length}`);
+  }
+
+  // 4) 書き込み（ここまで来たら全取得に成功している）
+  const toys = [...result.values()].sort((a, b) => String(b.id).localeCompare(String(a.id), 'en', { numeric: true }));
+  const toysJson = JSON.stringify(toys, null, 1) + '\n';
+
+  // 何も変わっていなければ meta も触らない（毎日空コミットしないため）
+  let prevToysJson = '';
+  try {
+    prevToysJson = await fs.readFile(TOYS_PATH, 'utf8');
+  } catch {}
+  if (prevToysJson === toysJson) {
+    console.log('変更なし。ファイルは書き換えません');
+    return;
+  }
+
+  await fs.mkdir(DATA_DIR, { recursive: true });
+  const tmp = TOYS_PATH + '.tmp';
+  await fs.writeFile(tmp, toysJson);
+  await fs.rename(tmp, TOYS_PATH);
+  const meta = {
+    lastUpdated: new Date().toISOString(),
+    total: toys.length,
+    newIds,
+    initial: isInitial,
+    unknownRiders,
+  };
+  await fs.writeFile(META_PATH, JSON.stringify(meta, null, 1) + '\n');
+  console.log(`== 完了: 全${toys.length}件（新着${newIds.length}件）==`);
+}
+
+export { parseList, parseDetail, pickCategory };
+
+// テストから import されたときは取得処理を動かさない
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main().catch((err) => {
+    console.error(`::error::取得に失敗したので何も書き込まずに終了します: ${err.stack || err}`);
+    process.exit(1);
+  });
+}

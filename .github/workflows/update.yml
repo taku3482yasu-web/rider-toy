@@ -1,0 +1,46 @@
+name: おもちゃ情報を更新
+
+on:
+  schedule:
+    - cron: '0 22 * * *' # 毎日 JST 7:00
+  workflow_dispatch: # Actions タブから手動実行
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-toys
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120 # 初回（全件の詳細取得）は 40 分ほどかかる
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: scraper/package-lock.json
+
+      - name: 依存をインストール
+        working-directory: scraper
+        run: npm ci
+
+      - name: 取得
+        working-directory: scraper
+        run: node scrape.mjs
+
+      - name: 差分があればコミット
+        run: |
+          if git diff --quiet -- data/ && [ -z "$(git ls-files --others --exclude-standard data/)" ]; then
+            echo "変更なし"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/
+          git commit -m "データ更新 $(TZ=Asia/Tokyo date '+%Y-%m-%d')"
+          git push
