@@ -25,6 +25,7 @@ const DATA_DIR = path.join(ROOT, 'data');
 const TOYS_PATH = path.join(DATA_DIR, 'toys.json');
 const META_PATH = path.join(DATA_DIR, 'meta.json');
 const RIDERS_PATH = path.join(ROOT, 'riders.json');
+const EXTRA_PATH = path.join(DATA_DIR, 'extra.json');
 
 const ORIGIN = 'https://toy.bandai.co.jp';
 const LIST_PATH = '/ja/series/rider/item/';
@@ -209,6 +210,8 @@ function parseList(html) {
       preorderStart: dates['予約開始'] ?? null,
       preorderEnd: dates['予約終了'] ?? null,
       image: img ? new URL(img, ORIGIN).href : null,
+      // プレバンで買える商品はカードにプレバン商品番号（data-modelid）が付いている。手動追加分との重複チェックに使う
+      pbItem: pb ? pb[1] : $li.find('[data-modelid]').first().attr('data-modelid') || null,
     });
   });
 
@@ -312,6 +315,22 @@ async function main() {
 
   const riders = JSON.parse(await fs.readFile(RIDERS_PATH, 'utf8'));
   const riderCodes = new Set(riders.map((r) => r.code));
+  const riderNameOf = (code) => riders.find((r) => r.code === code)?.name ?? null;
+
+  // 手で足す商品・作品分けの上書き（data/extra.json）
+  let extra = { add: [], override: {} };
+  try {
+    extra = { add: [], override: {}, ...JSON.parse(await fs.readFile(EXTRA_PATH, 'utf8')) };
+  } catch (err) {
+    if (err.code !== 'ENOENT') throw new Error(`data/extra.json が読めません: ${err.message}`);
+  }
+  const applyOverride = (item) => {
+    const o = extra.override[item.id];
+    if (!o) return item;
+    const out = { ...item, ...o };
+    if (o.rider) out.riderName = o.riderName ?? riderNameOf(o.rider) ?? item.riderName;
+    return out;
+  };
 
   let existing = [];
   try {
@@ -354,7 +373,7 @@ async function main() {
   const result = new Map(byId);
   for (const it of listed.values()) {
     const old = byId.get(it.id);
-    const base = {
+    const base = applyOverride({
       id: it.id,
       name: it.name,
       ...pickRider(it.tags, brandCodes),
@@ -365,8 +384,9 @@ async function main() {
       preorderEnd: it.preorderEnd,
       status: it.status,
       isPremiumBandai: it.isPremiumBandai,
+      pbItem: it.pbItem,
       url: it.url,
-    };
+    });
     if (!old) {
       if (!isInitial) newIds.push(it.id);
       result.set(it.id, {
@@ -393,6 +413,43 @@ async function main() {
     }
   }
   if (newIds.length) console.log(`新しい商品: ${newIds.length}件`);
+
+  // 2.5) 手で足す商品を混ぜる。公式サイトに同じプレバン商品番号の商品が載ったら、そちらを使う
+  const listedPb = new Map();
+  for (const t of result.values()) if (t.pbItem && t.source !== 'manual') listedPb.set(String(t.pbItem), t);
+  for (const raw of extra.add) {
+    const pbNo = String(raw.id).replace(/^pb/, '');
+    const official = listedPb.get(pbNo) || (result.get(raw.id)?.source !== 'manual' ? result.get(raw.id) : null);
+    if (official) {
+      console.log(`  手動追加の ${raw.id}（${raw.name}）は公式サイトに載ったので、公式の情報を使います（extra.json から消して OK）`);
+      if (raw.rider && !extra.override[official.id]) {
+        result.set(official.id, { ...official, rider: raw.rider, riders: raw.riders ?? [raw.rider], riderName: riderNameOf(raw.rider) });
+      }
+      if (result.get(raw.id)?.source === 'manual') result.delete(raw.id);
+      continue;
+    }
+    const old = byId.get(raw.id);
+    const { addedAt, ...fields } = raw;
+    const item = {
+      age: null,
+      description: '',
+      contents: [],
+      images: [],
+      ...fields,
+      riderName: fields.riderName ?? riderNameOf(fields.rider),
+      pbItem: pbNo,
+      source: 'manual',
+      hasDetailPage: false,
+      detailFetchedAt: null,
+      firstSeen: old?.firstSeen ?? addedAt ?? today,
+      updatedAt: old?.updatedAt ?? addedAt ?? today,
+    };
+    if (old && WATCHED.some((k) => JSON.stringify(old[k]) !== JSON.stringify(item[k]))) item.updatedAt = today;
+    result.set(raw.id, item);
+  }
+  // extra.json から消された手動追加分は取り除く
+  const manualIds = new Set(extra.add.map((a) => a.id));
+  for (const [id, t] of result) if (t.source === 'manual' && !manualIds.has(id)) result.delete(id);
 
   // 3) 詳細を取っていない商品だけ詳細ページを取得（新しい ID から）
   const needDetail = [...result.values()]

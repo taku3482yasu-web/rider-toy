@@ -107,8 +107,14 @@ function imgSrc(u) {
 function isNew(t) {
   return !!t.firstSeen && t.firstSeen > NEW_SINCE;
 }
+function fmtMonth(ym) {
+  const [y, m] = ym.split('-');
+  return `${y}年${Number(m)}月`;
+}
 function isReleased(t) {
   if (t.releaseDate) return t.releaseDate <= TODAY;
+  // 手動追加の商品は「○月発送予定」しか分からないことがある。その月が過ぎたら発売済み扱い
+  if (t.releaseMonth) return t.releaseMonth < TODAY.slice(0, 7);
   if (t.status === '予約受付中') return false;
   if (hasDeadline(t)) return t.preorderEnd < TODAY;
   return false;
@@ -199,7 +205,7 @@ function filtered() {
 }
 
 // 発売日がない商品（プレバン）は予約開始日で代用
-const sortDate = (t) => t.releaseDate || t.preorderStart || '';
+const sortDate = (t) => t.releaseDate || (t.releaseMonth ? `${t.releaseMonth}-01` : '') || t.preorderStart || '';
 const idNum = (t) => Number(String(t.id).replace(/\D/g, '')) || 0;
 
 function compare(sort) {
@@ -279,6 +285,8 @@ function cardHtml(t) {
   const cat = CAT_LABEL[t.category] || 'その他';
   const date = t.releaseDate
     ? `発売日 ${fmtDate(t.releaseDate)}`
+    : t.releaseMonth
+      ? `${fmtMonth(t.releaseMonth)}発送${isReleased(t) ? '' : '予定'}`
     : t.preorderStart
       ? `予約開始 ${fmtDate(t.preorderStart)}`
       : '発売日未定';
@@ -364,7 +372,7 @@ function renderWish(items) {
   }
   const mine = items.filter((t) => wish.has(t.id));
   if (!mine.length) return `<p class="empty">しぼりこみ条件に合うほしいものがありません。</p>`;
-  const keyDate = (t) => (isOpenPreorder(t) ? t.preorderEnd : t.releaseDate || t.preorderStart || '');
+  const keyDate = (t) => (isOpenPreorder(t) ? t.preorderEnd : sortDate(t));
   const upcoming = mine
     .filter((t) => !isReleased(t) || isOpenPreorder(t) || t.status === '予約受付中')
     .sort((a, b) => (keyDate(a) || '9999').localeCompare(keyDate(b) || '9999'));
@@ -515,7 +523,7 @@ function openDetail(id) {
   const imgs = t.images?.length ? t.images : [null];
   const rows = [
     ['価格', `${fmtPrice(t.price)}（税込）`],
-    ['発売日', t.releaseDate ? fmtDate(t.releaseDate) : '—'],
+    ['発売日', t.releaseDate ? fmtDate(t.releaseDate) : t.releaseMonth ? `${fmtMonth(t.releaseMonth)}発送${isReleased(t) ? '' : '予定'}` : '—'],
     ['予約開始', t.preorderStart ? fmtDate(t.preorderStart) : null],
     ['予約締切', t.preorderEnd ? (hasDeadline(t) ? fmtDate(t.preorderEnd) : 'なし（常時受付）') : null],
     ['状態', t.status],
@@ -555,7 +563,9 @@ function openDetail(id) {
         ? `<h3 class="sub">セット内容</h3><ul class="contents">${t.contents.map((c) => `<li>${esc(c)}</li>`).join('')}</ul>`
         : ''
     }
-    <a class="official" href="${esc(t.url)}" target="_blank" rel="noopener">公式ページで見る ↗</a>
+    ${t.note ? `<p class="note">${esc(t.note)}</p>` : ''}
+    ${t.source === 'manual' ? '<p class="note manual">公式おもちゃサイトには載っていない商品です。ニュース記事などをもとに手で追加しました。</p>' : ''}
+    <a class="official" href="${esc(t.url)}" target="_blank" rel="noopener">${t.url.includes('p-bandai.jp') ? 'プレミアムバンダイで見る ↗' : '公式ページで見る ↗'}</a>
   `;
   if (typeof els.detail.showModal === 'function') els.detail.showModal();
   else els.detail.setAttribute('open', '');

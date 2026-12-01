@@ -400,3 +400,7 @@ input:focus-visible, select:focus-visible, button:focus-visible {
 @media (prefers-reduced-motion: reduce) {
   .card { transition: none; }
 }
+
+/* 補足（手動追加の商品など） */
+.note { margin: 12px 0 0; padding: 8px 12px; border-radius: 8px; background: var(--bg); font-size: 13px; color: var(--ink-2); }
+.note.manual { border-left: 3px solid var(--pb); }
