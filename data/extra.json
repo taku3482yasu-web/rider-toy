@@ -5,9 +5,14 @@
    "id": "pb1000253644",
    "name": "変身ベルト DX夢現ドライバー",
    "rider": "zeztz",
-   "riders": ["zeztz"],
+   "riders": [
+    "zeztz"
+   ],
    "category": "belt",
-   "categories": ["belt", "narikiri"],
+   "categories": [
+    "belt",
+    "narikiri"
+   ],
    "price": 6380,
    "releaseDate": null,
    "releaseMonth": "2027-02",
@@ -17,8 +22,13 @@
    "isPremiumBandai": true,
    "age": null,
    "description": "映画『仮面ライダーゼッツ さよならのミッション』で玖門宗馬が仮面ライダー夢現に変身するベルト。デイドリームカプセムをセットしてベルトを360度回すと変身音が鳴り、変身後はもう一度回すと必殺技音。玖門宗馬（演：曽野舜太）のキャラクターボイスを収録。\n\n［使用電池］\n・単4乾電池×3本（別売り）",
-   "contents": ["夢現ドライバー", "デイドリームカプセム"],
-   "images": ["https://bandai-a.akamaihd.net/bc/img/model/b/1000253644_1.jpg"],
+   "contents": [
+    "夢現ドライバー",
+    "デイドリームカプセム"
+   ],
+   "images": [
+    "https://bandai-a.akamaihd.net/bc/img/model/b/1000253644_1.jpg"
+   ],
    "url": "https://p-bandai.jp/item/item-1000253644/",
    "note": "映画『仮面ライダーゼッツ さよならのミッション』の商品。2027年2月発送予定。",
    "addedAt": "2026-12-01"
@@ -27,9 +37,14 @@
    "id": "pb1000253643",
    "name": "DXエージェントカプセム スペシャルセット",
    "rider": "zeztz",
-   "riders": ["zeztz"],
+   "riders": [
+    "zeztz"
+   ],
    "category": "linkitem",
-   "categories": ["linkitem", "narikiri"],
+   "categories": [
+    "linkitem",
+    "narikiri"
+   ],
    "price": 7480,
    "releaseDate": null,
    "releaseMonth": "2027-02",
@@ -39,8 +54,14 @@
    "isPremiumBandai": true,
    "age": null,
    "description": "映画『仮面ライダーゼッツ さよならのミッション』より、ゼッツ エージェンドリームへの変身アイテム。エージェントカプセムをドライバーバックルにセットしてカプセムを回すと、ミラーボールのように光って変身音。万津莫（演：今井竜太郎）の音声を収録。ブレイクコードダウンカプセムは別売りの DXロードインヴォーカーにセットすると新しい擬装形態の遊びができる。",
-   "contents": ["エージェントカプセム", "ゼッツエージェンドリームドライバーバックル", "ブレイクコードダウンカプセム"],
-   "images": ["https://bandai-a.akamaihd.net/bc/img/model/b/1000253643_1.jpg"],
+   "contents": [
+    "エージェントカプセム",
+    "ゼッツエージェンドリームドライバーバックル",
+    "ブレイクコードダウンカプセム"
+   ],
+   "images": [
+    "https://bandai-a.akamaihd.net/bc/img/model/b/1000253643_1.jpg"
+   ],
    "url": "https://p-bandai.jp/item/item-1000253643/",
    "note": "映画『仮面ライダーゼッツ さよならのミッション』の商品。2027年2月発送予定。",
    "addedAt": "2026-12-01"
@@ -49,9 +70,15 @@
    "id": "pb1000212298",
    "name": "DXハイパー不滅ガシャット&マキシマムゾンビガシャット",
    "rider": "outsiders",
-   "riders": ["outsiders", "exaid"],
+   "riders": [
+    "outsiders",
+    "exaid"
+   ],
    "category": "linkitem",
-   "categories": ["linkitem", "narikiri"],
+   "categories": [
+    "linkitem",
+    "narikiri"
+   ],
    "price": 7150,
    "releaseDate": null,
    "releaseMonth": "2024-12",
@@ -61,19 +88,73 @@
    "isPremiumBandai": true,
    "age": null,
    "description": "『仮面ライダーアウトサイダーズ』に登場した仮面ライダーゲンム ハイパー不滅ゲーマーのガシャット。天面ボタンで必殺技の音声と効果音が鳴り、ep.5 の劇中セリフも収録。マキシマムゾンビガシャットは単体での変身遊び・待機音も楽しめる。",
-   "contents": ["ハイパー不滅ガシャット", "マキシマムゾンビガシャット"],
-   "images": ["https://bandai-a.akamaihd.net/bc/img/model/b/1000212298_1.jpg"],
+   "contents": [
+    "ハイパー不滅ガシャット",
+    "マキシマムゾンビガシャット"
+   ],
+   "images": [
+    "https://bandai-a.akamaihd.net/bc/img/model/b/1000212298_1.jpg"
+   ],
    "url": "https://p-bandai.jp/item/item-1000212298/",
    "note": "『仮面ライダーアウトサイダーズ』の商品。2024年12月発送。",
    "addedAt": "2026-12-01"
   }
  ],
  "override": {
-  "4987": { "rider": "outsiders", "riders": ["outsiders"] },
-  "4988": { "rider": "outsiders", "riders": ["outsiders"] },
-  "4986": { "rider": "outsiders", "riders": ["outsiders", "build"] },
-  "4984": { "rider": "outsiders", "riders": ["outsiders", "exaid"] },
-  "4682": { "rider": "outsiders", "riders": ["outsiders", "zeroone"] },
-  "5140": { "rider": "outsiders", "riders": ["outsiders", "geats"] }
+  "3893": {
+   "rider": "outsiders",
+   "riders": [
+    "outsiders",
+    "saber"
+   ]
+  },
+  "4682": {
+   "rider": "outsiders",
+   "riders": [
+    "outsiders",
+    "zeroone"
+   ]
+  },
+  "4984": {
+   "rider": "outsiders",
+   "riders": [
+    "outsiders",
+    "exaid"
+   ]
+  },
+  "4986": {
+   "rider": "outsiders",
+   "riders": [
+    "outsiders",
+    "build"
+   ]
+  },
+  "4987": {
+   "rider": "outsiders",
+   "riders": [
+    "outsiders"
+   ]
+  },
+  "4988": {
+   "rider": "outsiders",
+   "riders": [
+    "outsiders"
+   ]
+  },
+  "5140": {
+   "rider": "outsiders",
+   "riders": [
+    "outsiders",
+    "geats"
+   ]
+  },
+  "pb1000173225": {
+   "rider": "outsiders",
+   "riders": [
+    "outsiders",
+    "exaid",
+    "zeroone"
+   ]
+  }
  }
 }

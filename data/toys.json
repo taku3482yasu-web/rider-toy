@@ -1788,9 +1788,10 @@
  {
   "id": "pb1000173225",
   "name": "DX幻夢無双ガシャット＋サウザンドアーク＆檀黎斗プログライズキー【2次：2022年11月】",
-  "rider": "exaid",
-  "riderName": "仮面ライダーエグゼイド",
+  "rider": "outsiders",
+  "riderName": "仮面ライダーアウトサイダーズ",
   "riders": [
+   "outsiders",
    "exaid",
    "zeroone"
   ],
@@ -44499,9 +44500,12 @@
  {
   "id": "3893",
   "name": "DX黒嵐剣漆黒エンブレム＆ 骸骨忍者伝ワンダーライドブック",
-  "rider": null,
-  "riderName": null,
-  "riders": [],
+  "rider": "outsiders",
+  "riderName": "仮面ライダーアウトサイダーズ",
+  "riders": [
+   "outsiders",
+   "saber"
+  ],
   "category": "narikiri",
   "categories": [
    "narikiri"
