@@ -263,6 +263,96 @@ input:focus-visible, select:focus-visible, button:focus-visible {
   border-radius: 10px; text-decoration: none;
 }
 
+/* ---------- タブ ---------- */
+.tabs {
+  display: flex; gap: 4px; margin-bottom: 14px;
+  border-bottom: 2px solid var(--line);
+}
+.tabs button {
+  position: relative;
+  padding: 8px 16px; margin-bottom: -2px;
+  border: 0; border-bottom: 3px solid transparent; background: none;
+  font-weight: 700; color: var(--ink-2); cursor: pointer;
+}
+.tabs button[aria-current="true"] { color: var(--ink); border-bottom-color: var(--accent); }
+.tab-count:not(:empty) {
+  display: inline-block; min-width: 20px; padding: 0 6px; margin-left: 2px;
+  border-radius: 999px; background: var(--accent); color: #fff; font-size: 11px; line-height: 18px; text-align: center;
+}
+
+/* ---------- ほしいもの ---------- */
+.fav {
+  border: 0; background: none; cursor: pointer; line-height: 1;
+  color: var(--ink-3); font-size: 20px; padding: 4px;
+}
+.fav[aria-pressed="true"] { color: var(--accent); }
+.fav-card {
+  position: absolute; top: 4px; right: 4px;
+  width: 34px; height: 34px; border-radius: 50%;
+  background: rgba(255, 255, 255, 0.9); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15);
+}
+.fav-card:hover, .fav-mini:hover { transform: scale(1.1); }
+.fav-detail { font-size: 24px; }
+.detail-actions { display: flex; align-items: center; gap: 4px; }
+.wish-sum { margin: 0 0 16px; font-weight: 700; color: var(--ink-2); }
+.card-deadline { margin: 0; font-size: 12px; font-weight: 700; color: var(--pb); }
+.card:focus-visible, .dl-item:focus-visible, .ev:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* ---------- 予約締切が近いもの ---------- */
+.deadline {
+  margin-bottom: 18px; padding: 12px 14px 14px;
+  background: var(--surface); border: 1px solid var(--line); border-left: 4px solid var(--pb);
+  border-radius: var(--radius);
+}
+.deadline-title { margin: 0 0 10px; font-size: 15px; }
+.deadline-title small { font-weight: 500; color: var(--ink-3); margin-left: 6px; }
+.deadline-row { display: flex; gap: 10px; overflow-x: auto; padding-bottom: 4px; scroll-snap-type: x proximity; }
+.dl-item {
+  position: relative; flex: 0 0 250px; display: flex; gap: 10px; align-items: center;
+  padding: 8px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg);
+  cursor: pointer; scroll-snap-align: start;
+}
+.dl-item img { width: 64px; height: 64px; object-fit: contain; background: #fff; border-radius: 6px; flex: none; }
+.dl-body { min-width: 0; flex: 1; padding-right: 18px; }
+.dl-body p { margin: 0; }
+.dl-left { font-size: 12px; font-weight: 800; color: var(--pb); }
+.dl-item.urgent .dl-left { color: var(--accent); }
+.dl-name { font-size: 13px; font-weight: 700; line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.dl-meta { font-size: 11px; color: var(--ink-3); }
+.fav-mini { position: absolute; top: 4px; right: 4px; font-size: 17px; }
+
+/* ---------- カレンダー ---------- */
+.month-nav { display: flex; gap: 6px; }
+.agenda { display: flex; flex-direction: column; gap: 10px; }
+.day {
+  display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 12px;
+  padding: 10px 12px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+}
+.day.past { opacity: 0.6; }
+.day.today { border: 2px solid var(--accent); }
+.day-title { margin: 0; display: flex; flex-direction: column; align-items: center; line-height: 1.1; }
+.day-num { font-size: 24px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.day-wd { font-size: 12px; color: var(--ink-3); }
+.day-wd.wd-sun { color: #d33; }
+.day-wd.wd-sat { color: #2b6fd6; }
+.day-today { margin-top: 4px; padding: 0 6px; border-radius: 4px; background: var(--accent); color: #fff; font-size: 10px; line-height: 16px; }
+.day-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.ev {
+  position: relative; display: flex; align-items: center; gap: 10px;
+  padding: 4px 30px 4px 4px; border-radius: 8px; cursor: pointer;
+}
+.ev:hover { background: var(--bg); }
+.ev img { width: 44px; height: 44px; object-fit: contain; background: #fff; border-radius: 6px; flex: none; }
+.ev-kind {
+  flex: none; padding: 1px 7px; border-radius: 4px;
+  font-size: 11px; font-weight: 800; color: #fff; white-space: nowrap;
+}
+.k-release { background: var(--ink); }
+.k-start { background: #2b8a5e; }
+.k-end { background: var(--pb); }
+.ev-name { min-width: 0; font-size: 14px; font-weight: 600; line-height: 1.4; }
+.ev-name small { display: block; font-size: 11px; font-weight: 500; color: var(--ink-3); }
+
 /* ---------- フッター ---------- */
 .site-footer {
   max-width: 1280px; margin: 24px auto 0; padding: 20px 16px 32px;
@@ -283,6 +373,13 @@ input:focus-visible, select:focus-visible, button:focus-visible {
   .card-name { font-size: 13px; }
   .detail-inner { padding: 12px 14px 20px; }
   .detail-name { font-size: 17px; }
+  .tabs button { flex: 1; padding: 8px 4px; }
+  .month-nav { flex-basis: 100%; order: 4; }
+  .month-nav button { flex: 1; }
+  .day { grid-template-columns: 40px minmax(0, 1fr); gap: 8px; padding: 8px; }
+  .ev { gap: 8px; }
+  .ev-name { font-size: 13px; }
+  .dl-item { flex-basis: 220px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .card { transition: none; }

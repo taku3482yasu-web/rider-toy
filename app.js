@@ -21,6 +21,9 @@ const ERAS = [
 const OTHER_RIDER = '_other';
 const NEW_DAYS = 7;
 const SEEN_KEY = 'riderToy.seenIds';
+const WISH_KEY = 'riderToy.wish';
+const VIEWS = ['list', 'calendar', 'wish'];
+const WEEK = ['日', '月', '火', '水', '木', '金', '土'];
 
 const PLACEHOLDER =
   'data:image/svg+xml;charset=utf-8,' +
@@ -48,6 +51,11 @@ const els = {
   detailBody: $('#detailBody'),
   filters: $('#filters'),
   filterToggle: $('#filterToggle'),
+  tabs: $('#tabs'),
+  wishCount: $('#wishCount'),
+  deadline: $('#deadline'),
+  monthNav: $('#monthNav'),
+  sortBox: $('#sortBox'),
 };
 
 let toys = [];
@@ -56,6 +64,7 @@ let riderIndex = new Map(); // code -> 放送順の番号
 let riderInfo = new Map(); // code -> riders.json の要素
 let freshIds = new Set(); // 前回から増えた商品
 let showFreshOnly = false;
+let wish = new Set(); // ほしいものリスト（商品 ID）
 
 const state = {
   q: '',
@@ -68,6 +77,8 @@ const state = {
   newOnly: false,
   sort: 'rider',
   order: 'desc', // desc: 新しい作品が上
+  view: 'list',
+  month: '', // カレンダーの月 YYYY-MM（空なら今月）
 };
 
 // ---------- ユーティリティ ----------
@@ -99,7 +110,7 @@ function isNew(t) {
 function isReleased(t) {
   if (t.releaseDate) return t.releaseDate <= TODAY;
   if (t.status === '予約受付中') return false;
-  if (t.preorderEnd) return t.preorderEnd < TODAY;
+  if (hasDeadline(t)) return t.preorderEnd < TODAY;
   return false;
 }
 function riderKey(t) {
@@ -138,6 +149,8 @@ function readQuery() {
   state.newOnly = p.get('new') === '1';
   state.sort = [...els.sort.options].some((o) => o.value === p.get('sort')) ? p.get('sort') : 'rider';
   state.order = p.get('order') === 'asc' ? 'asc' : 'desc';
+  state.view = VIEWS.includes(p.get('view')) ? p.get('view') : 'list';
+  state.month = /^d{4}-d{2}$/.test(p.get('m') || '') ? p.get('m') : '';
 }
 function writeQuery() {
   const p = new URLSearchParams();
@@ -151,6 +164,8 @@ function writeQuery() {
   if (state.newOnly) p.set('new', '1');
   if (state.sort !== 'rider') p.set('sort', state.sort);
   if (state.order !== 'desc') p.set('order', state.order);
+  if (state.view !== 'list') p.set('view', state.view);
+  if (state.view === 'calendar' && state.month) p.set('m', state.month);
   const qs = p.toString();
   history.replaceState(null, '', qs ? `?${qs}` : location.pathname);
 }
@@ -217,6 +232,48 @@ function orderedRiderKeys(keys) {
   });
 }
 
+// ---------- ほしいものリスト ----------
+function loadWish() {
+  try {
+    const arr = JSON.parse(storageGet(WISH_KEY) || '[]');
+    wish = new Set(Array.isArray(arr) ? arr.map(String) : []);
+  } catch {
+    wish = new Set();
+  }
+}
+function toggleWish(id) {
+  wish.has(id) ? wish.delete(id) : wish.add(id);
+  storageSet(WISH_KEY, JSON.stringify([...wish]));
+}
+function favBtn(t, extraClass = '') {
+  const on = wish.has(t.id);
+  const label = on ? 'ほしいものから外す' : 'ほしいものに追加';
+  return `<button type="button" class="fav ${extraClass}" data-fav="${esc(t.id)}" aria-pressed="${on}" aria-label="${label}" title="${label}">${on ? '♥' : '♡'}</button>`;
+}
+
+// ---------- 日付まわり ----------
+function daysUntil(iso) {
+  return Math.round((Date.parse(iso) - Date.parse(TODAY)) / 86400000);
+}
+function weekday(iso) {
+  return WEEK[new Date(`${iso}T00:00:00Z`).getUTCDay()];
+}
+function currentMonth() {
+  return state.month || TODAY.slice(0, 7);
+}
+function shiftMonth(ym, delta) {
+  const [y, m] = ym.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1 + delta, 1)).toISOString().slice(0, 7);
+}
+// 公式は締切のない常時受付の商品に「2999年1月1日」を入れているので、締切なしとして扱う
+function hasDeadline(t) {
+  return !!t.preorderEnd && t.preorderEnd < '2100';
+}
+// 予約受付中で、締切がまだ来ていないもの（締切なしは含まない）
+function isOpenPreorder(t) {
+  return t.status === '予約受付中' && hasDeadline(t) && t.preorderEnd >= TODAY;
+}
+
 // ---------- 描画 ----------
 function cardHtml(t) {
   const cat = CAT_LABEL[t.category] || 'その他';
@@ -226,58 +283,177 @@ function cardHtml(t) {
       ? `予約開始 ${fmtDate(t.preorderStart)}`
       : '発売日未定';
   return `
-    <button type="button" class="card" data-id="${esc(t.id)}">
+    <article class="card" data-id="${esc(t.id)}" tabindex="0" role="button" aria-label="${esc(t.name)}の詳細">
       <div class="thumb">
         <img src="${esc(imgSrc(t.images?.[0]))}" alt="" loading="lazy" decoding="async">
         <div class="badges">
           ${isNew(t) ? '<span class="badge badge-new">NEW</span>' : ''}
           ${t.isPremiumBandai ? '<span class="badge badge-pb">プレバン</span>' : ''}
         </div>
+        ${favBtn(t, 'fav-card')}
       </div>
       <div class="card-body">
         <p class="card-name">${esc(t.name)}</p>
         <p class="card-rider">${esc(riderLabel(riderKey(t), t.riderName))}</p>
         <p class="card-price">${esc(fmtPrice(t.price))}</p>
         <p class="card-date">${esc(date)}${t.status ? ` <span class="status">${esc(t.status)}</span>` : ''}</p>
+        ${isOpenPreorder(t) ? `<p class="card-deadline">予約締切 ${esc(fmtDate(t.preorderEnd))}</p>` : ''}
         <span class="tag tag-${esc(t.category)}">${esc(cat)}</span>
       </div>
-    </button>`;
+    </article>`;
+}
+
+// 2) 予約締切が近いプレバン商品（絞り込みは反映する）
+function renderDeadline(items) {
+  const open = items.filter(isOpenPreorder).sort((a, b) => a.preorderEnd.localeCompare(b.preorderEnd));
+  if (state.view !== 'list' || showFreshOnly || !open.length) {
+    els.deadline.hidden = true;
+    return;
+  }
+  els.deadline.hidden = false;
+  els.deadline.innerHTML = `
+    <h2 class="deadline-title">予約締切が近いプレバン商品 <small>${open.length}件 受付中</small></h2>
+    <div class="deadline-row">
+      ${open
+        .map((t) => {
+          const n = daysUntil(t.preorderEnd);
+          const left = n <= 0 ? '今日まで' : `あと${n}日`;
+          return `
+          <article class="dl-item ${n <= 3 ? 'urgent' : ''}" data-id="${esc(t.id)}" tabindex="0" role="button" aria-label="${esc(t.name)}の詳細">
+            <img src="${esc(imgSrc(t.images?.[0]))}" alt="" loading="lazy" decoding="async">
+            <div class="dl-body">
+              <p class="dl-left">${left}</p>
+              <p class="dl-name">${esc(t.name)}</p>
+              <p class="dl-meta">${esc(fmtDate(t.preorderEnd))}(${weekday(t.preorderEnd)})締切 ・ ${esc(fmtPrice(t.price))}</p>
+            </div>
+            ${favBtn(t, 'fav-mini')}
+          </article>`;
+        })
+        .join('')}
+    </div>`;
+}
+
+function renderGroups(items) {
+  const groups = new Map();
+  for (const t of items) {
+    const k = riderKey(t);
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(t);
+  }
+  return orderedRiderKeys(groups.keys())
+    .map((k) => {
+      const list = groups.get(k);
+      const info = riderInfo.get(k);
+      return `
+      <section class="group">
+        <h2 class="group-title">
+          ${esc(riderLabel(k))}
+          ${info ? `<span class="group-year">${info.year}年〜</span>` : ''}
+          <span class="group-count">${list.length}件</span>
+        </h2>
+        <div class="grid">${list.map(cardHtml).join('')}</div>
+      </section>`;
+    })
+    .join('');
+}
+
+// 1) ほしいもの: これから発売・予約受付中のものを日付が近い順 → 発売済みは後ろに新しい順
+function renderWish(items) {
+  if (!wish.size) {
+    return `<p class="empty">まだ何も入っていません。<br>カードの ♡ を押すと、ここに集まります。</p>`;
+  }
+  const mine = items.filter((t) => wish.has(t.id));
+  if (!mine.length) return `<p class="empty">しぼりこみ条件に合うほしいものがありません。</p>`;
+  const keyDate = (t) => (isOpenPreorder(t) ? t.preorderEnd : t.releaseDate || t.preorderStart || '');
+  const upcoming = mine
+    .filter((t) => !isReleased(t) || isOpenPreorder(t) || t.status === '予約受付中')
+    .sort((a, b) => (keyDate(a) || '9999').localeCompare(keyDate(b) || '9999'));
+  const done = mine.filter((t) => !upcoming.includes(t)).sort(compare('dateDesc'));
+  const total = mine.reduce((s, t) => s + (t.price || 0), 0);
+  const section = (title, list) =>
+    list.length
+      ? `<section class="group"><h2 class="group-title">${title}<span class="group-count">${list.length}件</span></h2><div class="grid">${list.map(cardHtml).join('')}</div></section>`
+      : '';
+  return `
+    <p class="wish-sum">合計 ${mine.length}件 ・ ${total.toLocaleString('ja-JP')}円（税込）</p>
+    ${section('これから発売・予約受付中', upcoming)}
+    ${section('発売済み', done)}`;
+}
+
+// 3) カレンダー: その月の発売日・予約開始・予約締切を日付ごとに
+const KIND = { release: ['発売', 'k-release'], start: ['予約開始', 'k-start'], end: ['予約締切', 'k-end'] };
+const KIND_ORDER = Object.keys(KIND);
+
+function calendarEvents(items, ym) {
+  const days = new Map();
+  const add = (date, kind, t) => {
+    if (!date || date.slice(0, 7) !== ym) return;
+    if (!days.has(date)) days.set(date, []);
+    days.get(date).push({ kind, t });
+  };
+  for (const t of items) {
+    add(t.releaseDate, 'release', t);
+    add(t.preorderStart, 'start', t);
+    if (hasDeadline(t)) add(t.preorderEnd, 'end', t);
+  }
+  return days;
+}
+
+function renderCalendar(items) {
+  const ym = currentMonth();
+  const [y, m] = ym.split('-').map(Number);
+  const days = calendarEvents(items, ym);
+  const dates = [...days.keys()].sort();
+  const count = dates.reduce((s, d) => s + days.get(d).length, 0);
+  els.count.textContent = `${y}年${m}月 ・ ${count}件`;
+  if (!dates.length) return `<p class="empty">${y}年${m}月の発売・予約の予定はありません。</p>`;
+  return `<div class="agenda">${dates
+    .map((d) => {
+      const evs = days.get(d).sort((a, b) => KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind));
+      const wd = weekday(d);
+      const wdClass = wd === '日' ? 'wd-sun' : wd === '土' ? 'wd-sat' : '';
+      return `
+      <section class="day ${d === TODAY ? 'today' : ''} ${d < TODAY ? 'past' : ''}">
+        <h2 class="day-title"><span class="day-num">${Number(d.slice(8))}</span><span class="day-wd ${wdClass}">${wd}</span>${d === TODAY ? '<span class="day-today">今日</span>' : ''}</h2>
+        <ul class="day-list">${evs
+          .map(
+            ({ kind, t }) => `
+          <li class="ev" data-id="${esc(t.id)}" tabindex="0" role="button" aria-label="${esc(t.name)}の詳細">
+            <img src="${esc(imgSrc(t.images?.[0]))}" alt="" loading="lazy" decoding="async">
+            <span class="ev-kind ${KIND[kind][1]}">${KIND[kind][0]}</span>
+            <span class="ev-name">${esc(t.name)}<small>${esc(riderLabel(riderKey(t), t.riderName))} ・ ${esc(fmtPrice(t.price))}</small></span>
+            ${favBtn(t, 'fav-mini')}
+          </li>`
+          )
+          .join('')}</ul>
+      </section>`;
+    })
+    .join('')}</div>`;
 }
 
 function render() {
-  const items = filtered().sort(compare(state.sort));
-  els.count.textContent = `${items.length.toLocaleString()} 件${showFreshOnly ? '（前回からの新着）' : ''}`;
+  const items = filtered();
+  els.wishCount.textContent = wish.size ? String(wish.size) : '';
+  renderDeadline(items);
 
+  if (state.view === 'calendar') {
+    els.list.innerHTML = renderCalendar(items);
+    return;
+  }
+  if (state.view === 'wish') {
+    els.count.textContent = '';
+    els.list.innerHTML = renderWish(items);
+    return;
+  }
+
+  items.sort(compare(state.sort));
+  els.count.textContent = `${items.length.toLocaleString()} 件${showFreshOnly ? '（前回からの新着）' : ''}`;
   if (!items.length) {
     els.list.innerHTML = `<p class="empty">条件に合う商品がありません。しぼりこみをゆるめてみてください。</p>`;
     return;
   }
-
-  if (state.sort === 'rider') {
-    const groups = new Map();
-    for (const t of items) {
-      const k = riderKey(t);
-      if (!groups.has(k)) groups.set(k, []);
-      groups.get(k).push(t);
-    }
-    els.list.innerHTML = orderedRiderKeys(groups.keys())
-      .map((k) => {
-        const list = groups.get(k);
-        const info = riderInfo.get(k);
-        return `
-        <section class="group">
-          <h2 class="group-title">
-            ${esc(riderLabel(k))}
-            ${info ? `<span class="group-year">${info.year}年〜</span>` : ''}
-            <span class="group-count">${list.length}件</span>
-          </h2>
-          <div class="grid">${list.map(cardHtml).join('')}</div>
-        </section>`;
-      })
-      .join('');
-  } else {
-    els.list.innerHTML = `<div class="grid">${items.map(cardHtml).join('')}</div>`;
-  }
+  els.list.innerHTML =
+    state.sort === 'rider' ? renderGroups(items) : `<div class="grid">${items.map(cardHtml).join('')}</div>`;
 }
 
 function renderControls() {
@@ -288,6 +464,11 @@ function renderControls() {
   els.sort.value = state.sort;
   els.orderBtn.textContent = state.order === 'desc' ? '新しい作品が上' : '古い作品が上';
   els.orderBtn.hidden = state.sort !== 'rider';
+  els.sortBox.hidden = state.view !== 'list';
+  els.monthNav.hidden = state.view !== 'calendar';
+  els.tabs
+    .querySelectorAll('[data-view]')
+    .forEach((b) => b.setAttribute('aria-current', String(b.dataset.view === state.view)));
   document.querySelectorAll('.seg').forEach((seg) => {
     const v = state[seg.dataset.key];
     seg.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === v)));
@@ -303,6 +484,7 @@ function renderControls() {
     b.setAttribute('aria-pressed', String(codes.length > 0 && codes.every((c) => state.riders.has(c))));
   });
 }
+
 
 function buildChips() {
   const counts = new Map();
@@ -335,7 +517,7 @@ function openDetail(id) {
     ['価格', `${fmtPrice(t.price)}（税込）`],
     ['発売日', t.releaseDate ? fmtDate(t.releaseDate) : '—'],
     ['予約開始', t.preorderStart ? fmtDate(t.preorderStart) : null],
-    ['予約終了', t.preorderEnd ? fmtDate(t.preorderEnd) : null],
+    ['予約締切', t.preorderEnd ? (hasDeadline(t) ? fmtDate(t.preorderEnd) : 'なし（常時受付）') : null],
     ['状態', t.status],
     ['対象年齢', t.age],
     ['販売', t.isPremiumBandai ? 'プレミアムバンダイ' : '一般販売'],
@@ -345,7 +527,10 @@ function openDetail(id) {
   els.detailBody.innerHTML = `
     <div class="detail-head">
       <p class="detail-rider">${esc(riderLabel(riderKey(t), t.riderName))}</p>
-      <button type="button" class="icon-btn detail-close" data-close aria-label="閉じる">×</button>
+      <div class="detail-actions">
+        ${favBtn(t, 'fav-detail')}
+        <button type="button" class="icon-btn detail-close" data-close aria-label="閉じる">×</button>
+      </div>
     </div>
     <h2 class="detail-name">${esc(t.name)}
       ${isNew(t) ? '<span class="badge badge-new">NEW</span>' : ''}
@@ -459,9 +644,43 @@ function bindEvents() {
     els.filterToggle.setAttribute('aria-expanded', String(open));
   });
 
-  els.list.addEventListener('click', (e) => {
-    const card = e.target.closest('.card');
-    if (card) openDetail(card.dataset.id);
+  // カード・締切リスト・カレンダーの行: ♡ ならほしいもの切り替え、それ以外は詳細を開く
+  const onItemClick = (e) => {
+    const fav = e.target.closest('[data-fav]');
+    if (fav) {
+      e.stopPropagation();
+      toggleWish(fav.dataset.fav);
+      render();
+      return;
+    }
+    const item = e.target.closest('[data-id]');
+    if (item) openDetail(item.dataset.id);
+  };
+  const onItemKey = (e) => {
+    if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('[data-id]')) {
+      e.preventDefault();
+      openDetail(e.target.dataset.id);
+    }
+  };
+  for (const box of [els.list, els.deadline]) {
+    box.addEventListener('click', onItemClick);
+    box.addEventListener('keydown', onItemKey);
+  }
+
+  els.tabs.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-view]');
+    if (!b) return;
+    state.view = b.dataset.view;
+    showFreshOnly = false;
+    update();
+  });
+  els.monthNav.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-month]');
+    if (!b) return;
+    const d = Number(b.dataset.month);
+    state.month = d === 0 ? '' : shiftMonth(currentMonth(), d);
+    if (state.month === TODAY.slice(0, 7)) state.month = '';
+    update();
   });
   // 画像が読めないときはプレースホルダー（error はバブリングしないのでキャプチャで拾う）
   document.addEventListener(
@@ -475,6 +694,15 @@ function bindEvents() {
 
   els.detail.addEventListener('click', (e) => {
     if (e.target === els.detail || e.target.closest('[data-close]')) closeDetail();
+    const fav = e.target.closest('[data-fav]');
+    if (fav) {
+      toggleWish(fav.dataset.fav);
+      const on = wish.has(fav.dataset.fav);
+      fav.setAttribute('aria-pressed', String(on));
+      fav.textContent = on ? '♥' : '♡';
+      fav.title = fav.ariaLabel = on ? 'ほしいものから外す' : 'ほしいものに追加';
+      render();
+    }
     const th = e.target.closest('.gthumb');
     if (th) {
       $('#galleryMain').src = th.dataset.src;
@@ -485,6 +713,7 @@ function bindEvents() {
   $('#noticeClose').addEventListener('click', () => (els.notice.hidden = true));
   $('#noticeShow').addEventListener('click', () => {
     showFreshOnly = true;
+    state.view = 'list';
     els.notice.hidden = true;
     update();
     els.list.scrollIntoView({ behavior: 'smooth' });
@@ -538,6 +767,7 @@ async function main() {
     }
 
     readQuery();
+    loadWish();
     buildChips();
     bindEvents();
     checkFresh();

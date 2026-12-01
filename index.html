@@ -78,10 +78,21 @@
     </aside>
 
     <section class="results">
+      <nav class="tabs" id="tabs" aria-label="表示の切り替え">
+        <button type="button" data-view="list">一覧</button>
+        <button type="button" data-view="calendar">カレンダー</button>
+        <button type="button" data-view="wish">ほしいもの <span class="tab-count" id="wishCount"></span></button>
+      </nav>
+      <section class="deadline" id="deadline" hidden></section>
       <div class="toolbar">
         <button type="button" class="filter-toggle" id="filterToggle" aria-controls="filters" aria-expanded="false">しぼりこみ</button>
         <p class="count" id="count"></p>
-        <div class="sort">
+        <div class="month-nav" id="monthNav" hidden>
+          <button type="button" class="order-btn" data-month="-1" aria-label="前の月">‹ 前の月</button>
+          <button type="button" class="order-btn" data-month="0">今月</button>
+          <button type="button" class="order-btn" data-month="1" aria-label="次の月">次の月 ›</button>
+        </div>
+        <div class="sort" id="sortBox">
           <label>
             <span class="visually-hidden">並び替え</span>
             <select id="sort">
