@@ -5,13 +5,26 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>ライダーおもちゃ図鑑</title>
   <meta name="description" content="仮面ライダーのおもちゃ情報を作品順に見られる非公式ファンアプリ">
+  <meta name="theme-color" content="#1d1b19">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/favicon-32.png" sizes="32x32" type="image/png">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <meta name="apple-mobile-web-app-title" content="おもちゃ図鑑">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <header class="site-header">
     <div class="header-inner">
       <h1 class="logo">ライダーおもちゃ図鑑</h1>
-      <p class="updated" id="updated">読み込み中…</p>
+      <div class="header-side">
+        <span class="offline-badge" id="offlineBadge" hidden>オフライン（前回のデータ）</span>
+        <p class="updated" id="updated">読み込み中…</p>
+        <button type="button" class="install-btn" id="installBtn" hidden>アプリとして追加</button>
+      </div>
     </div>
   </header>
 
@@ -115,6 +128,22 @@
     <p>商品情報・画像の権利はバンダイに帰属します。最新情報は公式サイトで確認してください。</p>
     <p>出典: <a href="https://toy.bandai.co.jp/ja/series/rider/" target="_blank" rel="noopener">仮面ライダーおもちゃウェブ（バンダイ公式）</a> ／ このサイトは非公式のファンサイトです。</p>
   </footer>
+
+  <dialog id="installHelp" class="detail install-help">
+    <div class="detail-inner">
+      <div class="detail-head">
+        <h2 class="detail-name">ホーム画面に追加する</h2>
+        <button type="button" class="icon-btn" data-close-help aria-label="閉じる">×</button>
+      </div>
+      <p>iPhone・iPad では、Safari で次の手順で追加できます。</p>
+      <ol>
+        <li>画面下（iPad は上）の <strong>共有ボタン</strong>（四角から矢印が出ているマーク）を押す</li>
+        <li><strong>「ホーム画面に追加」</strong>を選ぶ</li>
+        <li>右上の<strong>「追加」</strong>を押す</li>
+      </ol>
+      <p class="help-note">ホーム画面のアイコンから開くと、アプリのように全画面で使えます。電波がないときも前回のデータで見られます。</p>
+    </div>
+  </dialog>
 
   <dialog id="detail" class="detail">
     <div class="detail-inner" id="detailBody"></div>

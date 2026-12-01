@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" fill="#1d1b19"/>
+  <!-- ベルトの帯 -->
+  <rect x="0" y="210" width="512" height="92" fill="#6b655e"/>
+  <rect x="0" y="222" width="512" height="10" fill="#8a847b"/>
+  <rect x="0" y="280" width="512" height="10" fill="#8a847b"/>
+  <!-- バックル -->
+  <rect x="136" y="156" width="240" height="200" rx="48" fill="#d9d4cc"/>
+  <circle cx="256" cy="256" r="84" fill="#c8102e"/>
+  <circle cx="256" cy="256" r="58" fill="none" stroke="#ff6b7d" stroke-width="10"/>
+  <circle cx="256" cy="256" r="26" fill="#fff4f5"/>
+</svg>

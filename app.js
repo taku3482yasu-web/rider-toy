@@ -742,6 +742,60 @@ function checkFresh() {
   storageSet(SEEN_KEY, JSON.stringify(ids));
 }
 
+// ---------- アプリ化（PWA） ----------
+function isStandalone() {
+  return window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+}
+function setupApp() {
+  const btn = $('#installBtn');
+  const help = $('#installHelp');
+  const badge = $('#offlineBadge');
+
+  // オフライン表示
+  const syncOnline = () => (badge.hidden = navigator.onLine);
+  window.addEventListener('online', syncOnline);
+  window.addEventListener('offline', syncOnline);
+  syncOnline();
+
+  // オフラインでも見られるようにする（file:// や非対応ブラウザでは何もしない）
+  if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+    navigator.serviceWorker.register('sw.js').catch((err) => console.warn('サービスワーカー登録失敗', err));
+  }
+
+  if (isStandalone()) return; // すでにアプリとして開いている
+
+  // Android・PC の Chrome / Edge: ブラウザの「インストール」をボタンから出す
+  let deferred = null;
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    deferred = e;
+    btn.hidden = false;
+  });
+  window.addEventListener('appinstalled', () => {
+    btn.hidden = true;
+    deferred = null;
+  });
+
+  // iPhone・iPad の Safari にはインストールの仕組みがないので、手順を案内する
+  const ua = navigator.userAgent;
+  const isIOS = /iPhone|iPad|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  if (isIOS) btn.hidden = false;
+
+  btn.addEventListener('click', async () => {
+    if (deferred) {
+      deferred.prompt();
+      await deferred.userChoice.catch(() => null);
+      deferred = null;
+      btn.hidden = true;
+    } else if (typeof help.showModal === 'function') {
+      help.showModal();
+    }
+  });
+  help.addEventListener('click', (e) => {
+    if (e.target === help || e.target.closest('[data-close-help]')) help.close();
+  });
+}
+
 // ---------- 起動 ----------
 async function main() {
   try {
@@ -779,4 +833,5 @@ async function main() {
   }
 }
 
+setupApp();
 main();

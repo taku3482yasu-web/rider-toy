@@ -62,6 +62,22 @@ a { color: var(--accent); }
   gap: 4px 16px;
 }
 .logo { margin: 0; font-size: 20px; letter-spacing: 0.04em; }
+.header-side { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.install-btn {
+  padding: 5px 12px; border: 0; border-radius: 999px;
+  background: var(--accent); color: #fff; font-size: 13px; font-weight: 700; cursor: pointer;
+}
+.offline-badge {
+  padding: 2px 8px; border-radius: 4px; background: #e8a33a; color: #1d1b19;
+  font-size: 12px; font-weight: 700;
+}
+.install-help { width: min(440px, calc(100vw - 24px)); }
+.install-help ol { padding-left: 1.4em; }
+.install-help li { margin: 6px 0; }
+.help-note { font-size: 13px; color: var(--ink-2); }
+/* ホーム画面から開いたとき、iPhone のノッチ・ホームバーに重ならないように */
+.site-header { padding-top: env(safe-area-inset-top); }
+.site-footer { padding-bottom: calc(32px + env(safe-area-inset-bottom)); }
 .updated { margin: 0; font-size: 13px; opacity: 0.75; }
 
 .notice {
