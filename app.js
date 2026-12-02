@@ -156,7 +156,7 @@ function readQuery() {
   state.sort = [...els.sort.options].some((o) => o.value === p.get('sort')) ? p.get('sort') : 'rider';
   state.order = p.get('order') === 'asc' ? 'asc' : 'desc';
   state.view = VIEWS.includes(p.get('view')) ? p.get('view') : 'list';
-  state.month = /^d{4}-d{2}$/.test(p.get('m') || '') ? p.get('m') : '';
+  state.month = /^\d{4}-\d{2}$/.test(p.get('m') || '') ? p.get('m') : '';
 }
 function writeQuery() {
   const p = new URLSearchParams();
@@ -281,6 +281,16 @@ function isOpenPreorder(t) {
 }
 
 // ---------- 描画 ----------
+// 一覧は全件を一度に作らず、BATCH 件ずつ足していく（スマホで固まらないように）
+const BATCH = 40;
+const DEADLINE_MAX = 15;
+const EAGER_IMAGES = 4; // 最初に見えている数枚だけはすぐ読む
+let cardIndex = 0; // 今回の描画で何枚目のカードか（最初の数枚だけ eager にするため）
+let feed = null; // { groups: [{ key, items, shown, el }], gi }
+let feedObserver = null;
+const collapsed = new Set(); // 折りたたんだ作品
+let deadlineAll = false;
+
 function cardHtml(t) {
   const cat = CAT_LABEL[t.category] || 'その他';
   const date = t.releaseDate
@@ -293,7 +303,7 @@ function cardHtml(t) {
   return `
     <article class="card" data-id="${esc(t.id)}" tabindex="0" role="button" aria-label="${esc(t.name)}の詳細">
       <div class="thumb">
-        <img src="${esc(imgSrc(t.images?.[0]))}" alt="" loading="lazy" decoding="async">
+        <img src="${esc(imgSrc(t.images?.[0]))}" alt="" width="200" height="200" ${cardIndex++ < EAGER_IMAGES ? 'fetchpriority="high"' : 'loading="lazy"'} decoding="async">
         <div class="badges">
           ${isNew(t) ? '<span class="badge badge-new">NEW</span>' : ''}
           ${t.isPremiumBandai ? '<span class="badge badge-pb">プレバン</span>' : ''}
@@ -319,16 +329,18 @@ function renderDeadline(items) {
     return;
   }
   els.deadline.hidden = false;
+  const shown = deadlineAll ? open : open.slice(0, DEADLINE_MAX);
+  const rest = open.length - shown.length;
   els.deadline.innerHTML = `
     <h2 class="deadline-title">予約締切が近いプレバン商品 <small>${open.length}件 受付中</small></h2>
     <div class="deadline-row">
-      ${open
+      ${shown
         .map((t) => {
           const n = daysUntil(t.preorderEnd);
           const left = n <= 0 ? '今日まで' : `あと${n}日`;
           return `
           <article class="dl-item ${n <= 3 ? 'urgent' : ''}" data-id="${esc(t.id)}" tabindex="0" role="button" aria-label="${esc(t.name)}の詳細">
-            <img src="${esc(imgSrc(t.images?.[0]))}" alt="" loading="lazy" decoding="async">
+            <img src="${esc(imgSrc(t.images?.[0]))}" alt="" width="64" height="64" loading="lazy" decoding="async">
             <div class="dl-body">
               <p class="dl-left">${left}</p>
               <p class="dl-name">${esc(t.name)}</p>
@@ -338,31 +350,129 @@ function renderDeadline(items) {
           </article>`;
         })
         .join('')}
+      ${rest > 0 ? `<button type="button" class="dl-more" data-deadline-all>もっと見る<small>残り${rest}件</small></button>` : ''}
     </div>`;
 }
 
-function renderGroups(items) {
-  const groups = new Map();
-  for (const t of items) {
-    const k = riderKey(t);
-    if (!groups.has(k)) groups.set(k, []);
-    groups.get(k).push(t);
+// ---------- 一覧の段階表示 ----------
+// ライダー順は作品ごとのグループ、それ以外は見出しなしの 1 グループとして、先頭から BATCH 件ずつ足す。
+// 末尾の目印（.feed-more）が見えたら次を足す。折りたたんだ作品は見出しだけ出して飛ばす。
+function startFeed(items) {
+  feedObserver?.disconnect();
+  let groups;
+  if (state.sort === 'rider') {
+    const map = new Map();
+    for (const t of items) {
+      const k = riderKey(t);
+      if (!map.has(k)) map.set(k, []);
+      map.get(k).push(t);
+    }
+    groups = orderedRiderKeys(map.keys()).map((key) => ({ key, items: map.get(key), shown: 0, el: null }));
+  } else {
+    groups = [{ key: null, items, shown: 0, el: null }];
   }
-  return orderedRiderKeys(groups.keys())
-    .map((k) => {
-      const list = groups.get(k);
-      const info = riderInfo.get(k);
-      return `
-      <section class="group">
-        <h2 class="group-title">
-          ${esc(riderLabel(k))}
+  feed = { groups, gi: 0 };
+  els.list.innerHTML = '<div class="feed-more" aria-hidden="true"></div>';
+  const sentinel = els.list.lastElementChild;
+  feedObserver = new IntersectionObserver((entries) => entries.some((e) => e.isIntersecting) && appendBatch(), {
+    rootMargin: '0px 0px 800px 0px',
+  });
+  feedObserver.observe(sentinel);
+  appendBatch();
+}
+
+function groupSection(g, index) {
+  const sec = document.createElement('section');
+  if (g.key == null) {
+    sec.className = 'flat';
+    sec.innerHTML = '<div class="grid"></div>';
+  } else {
+    const info = riderInfo.get(g.key);
+    const isClosed = collapsed.has(g.key);
+    sec.className = `group${isClosed ? ' collapsed' : ''}`;
+    sec.innerHTML = `
+      <h2 class="group-title">
+        <button type="button" class="group-toggle" data-group="${index}" aria-expanded="${!isClosed}">
+          <span class="group-arrow" aria-hidden="true"></span>
+          <span class="group-name">${esc(riderLabel(g.key))}</span>
           ${info ? `<span class="group-year">${info.year}年〜</span>` : ''}
-          <span class="group-count">${list.length}件</span>
-        </h2>
-        <div class="grid">${list.map(cardHtml).join('')}</div>
-      </section>`;
-    })
-    .join('');
+          <span class="group-count">${g.items.length}件</span>
+        </button>
+      </h2>
+      <div class="grid"></div>
+      <button type="button" class="group-more" data-group-more="${index}" hidden></button>`;
+  }
+  return sec;
+}
+
+// g の続きを最大 n 件描画して、描画した件数を返す
+function fillGroup(g, n) {
+  const next = g.items.slice(g.shown, g.shown + n);
+  if (next.length) g.el.querySelector('.grid').insertAdjacentHTML('beforeend', next.map(cardHtml).join(''));
+  g.shown += next.length;
+  return next.length;
+}
+
+// 先頭から順に描画していく本流から外れた作品（折りたたんでから開いた作品）は「残りを表示」ボタンで足す
+function syncGroupMore(g, index) {
+  const btn = g.el?.querySelector('.group-more');
+  if (!btn) return;
+  const rest = g.items.length - g.shown;
+  btn.hidden = !(index < feed.gi && rest > 0 && !collapsed.has(g.key));
+  btn.textContent = `残り${rest}件を表示`;
+}
+
+function appendBatch() {
+  if (!feed) return;
+  const sentinel = els.list.querySelector('.feed-more');
+  let budget = BATCH;
+  while (budget > 0 && feed.gi < feed.groups.length) {
+    const g = feed.groups[feed.gi];
+    if (!g.el) {
+      g.el = groupSection(g, feed.gi);
+      els.list.insertBefore(g.el, sentinel);
+    }
+    if (g.key != null && collapsed.has(g.key)) {
+      feed.gi++;
+      budget--; // 見出しだけでも少しは数える（折りたたみだらけのときに見出しを一度に作りすぎない）
+      continue;
+    }
+    budget -= fillGroup(g, budget);
+    if (g.shown >= g.items.length) feed.gi++;
+  }
+  if (feed.gi >= feed.groups.length) {
+    feedObserver?.disconnect();
+    sentinel.remove();
+    return;
+  }
+  // 足したあとも目印がまだ画面内なら（大きい画面など）続けて足す
+  requestAnimationFrame(() => {
+    if (sentinel.isConnected && sentinel.getBoundingClientRect().top < innerHeight + 800) appendBatch();
+  });
+}
+
+function toggleGroup(index) {
+  const g = feed?.groups[index];
+  if (!g?.el) return;
+  const closing = !collapsed.has(g.key);
+  closing ? collapsed.add(g.key) : collapsed.delete(g.key);
+  g.el.classList.toggle('collapsed', closing);
+  g.el.querySelector('.group-toggle').setAttribute('aria-expanded', String(!closing));
+  if (closing && index === feed.gi) {
+    // 描画途中の作品を閉じたら、本流は次の作品へ進める
+    feed.gi++;
+    appendBatch();
+  } else if (!closing && index < feed.gi && g.shown === 0) {
+    fillGroup(g, BATCH);
+  }
+  syncGroupMore(g, index);
+}
+
+function moreInGroup(index) {
+  const g = feed?.groups[index];
+  if (!g?.el) return;
+  fillGroup(g, BATCH);
+  syncGroupMore(g, index);
 }
 
 // 1) ほしいもの: これから発売・予約受付中のものを日付が近い順 → 発売済みは後ろに新しい順
@@ -427,7 +537,7 @@ function renderCalendar(items) {
           .map(
             ({ kind, t }) => `
           <li class="ev" data-id="${esc(t.id)}" tabindex="0" role="button" aria-label="${esc(t.name)}の詳細">
-            <img src="${esc(imgSrc(t.images?.[0]))}" alt="" loading="lazy" decoding="async">
+            <img src="${esc(imgSrc(t.images?.[0]))}" alt="" width="44" height="44" loading="lazy" decoding="async">
             <span class="ev-kind ${KIND[kind][1]}">${KIND[kind][0]}</span>
             <span class="ev-name">${esc(t.name)}<small>${esc(riderLabel(riderKey(t), t.riderName))} ・ ${esc(fmtPrice(t.price))}</small></span>
             ${favBtn(t, 'fav-mini')}
@@ -441,6 +551,9 @@ function renderCalendar(items) {
 
 function render() {
   const items = filtered();
+  cardIndex = 0;
+  feedObserver?.disconnect();
+  feed = null;
   els.wishCount.textContent = wish.size ? String(wish.size) : '';
   renderDeadline(items);
 
@@ -460,8 +573,7 @@ function render() {
     els.list.innerHTML = `<p class="empty">条件に合う商品がありません。しぼりこみをゆるめてみてください。</p>`;
     return;
   }
-  els.list.innerHTML =
-    state.sort === 'rider' ? renderGroups(items) : `<div class="grid">${items.map(cardHtml).join('')}</div>`;
+  startFeed(items);
 }
 
 function renderControls() {
@@ -577,10 +689,28 @@ function closeDetail() {
 }
 
 // ---------- イベント ----------
+// 絞り込み・並び替え・タブを変えたとき: 先頭に戻って描画し直す
 function update() {
   writeQuery();
   renderControls();
+  deadlineAll = false;
   render();
+  const top = els.tabs.getBoundingClientRect().top;
+  if (top < 0) window.scrollBy(0, top - 8);
+}
+
+// ♡ を押したとき: 一覧を作り直さず（スクロール位置や読み込んだ分を保ったまま）ボタンだけ切り替える
+function syncFav(id) {
+  const on = wish.has(id);
+  const label = on ? 'ほしいものから外す' : 'ほしいものに追加';
+  document.querySelectorAll(`[data-fav="${CSS.escape(id)}"]`).forEach((b) => {
+    b.setAttribute('aria-pressed', String(on));
+    b.textContent = on ? '♥' : '♡';
+    b.title = label;
+    b.setAttribute('aria-label', label);
+  });
+  els.wishCount.textContent = wish.size ? String(wish.size) : '';
+  if (state.view === 'wish') render();
 }
 
 function toggleSet(set, v) {
@@ -660,7 +790,16 @@ function bindEvents() {
     if (fav) {
       e.stopPropagation();
       toggleWish(fav.dataset.fav);
-      render();
+      syncFav(fav.dataset.fav);
+      return;
+    }
+    const tg = e.target.closest('[data-group]');
+    if (tg) return toggleGroup(Number(tg.dataset.group));
+    const more = e.target.closest('[data-group-more]');
+    if (more) return moreInGroup(Number(more.dataset.groupMore));
+    if (e.target.closest('[data-deadline-all]')) {
+      deadlineAll = true;
+      renderDeadline(filtered());
       return;
     }
     const item = e.target.closest('[data-id]');
@@ -707,11 +846,7 @@ function bindEvents() {
     const fav = e.target.closest('[data-fav]');
     if (fav) {
       toggleWish(fav.dataset.fav);
-      const on = wish.has(fav.dataset.fav);
-      fav.setAttribute('aria-pressed', String(on));
-      fav.textContent = on ? '♥' : '♡';
-      fav.title = fav.ariaLabel = on ? 'ほしいものから外す' : 'ほしいものに追加';
-      render();
+      syncFav(fav.dataset.fav);
     }
     const th = e.target.closest('.gthumb');
     if (th) {

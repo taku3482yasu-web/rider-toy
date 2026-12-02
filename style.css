@@ -186,14 +186,36 @@ input:focus-visible, select:focus-visible, button:focus-visible {
 
 .group { margin-bottom: 28px; }
 .group-title {
-  display: flex; align-items: baseline; gap: 10px;
-  margin: 0 0 12px; padding-bottom: 6px;
+  margin: 0 0 12px;
   font-size: 18px;
   border-bottom: 2px solid var(--ink);
   position: sticky; top: 0; background: var(--bg); z-index: 1;
 }
+.group-toggle {
+  display: flex; align-items: baseline; gap: 10px; width: 100%;
+  padding: 2px 0 6px; border: 0; background: none; text-align: left;
+  font-size: inherit; font-weight: inherit; cursor: pointer;
+}
+.group-arrow::before { content: "▾"; display: inline-block; font-size: 14px; color: var(--ink-3); transition: transform 0.15s ease; }
+.group.collapsed .group-arrow::before { transform: rotate(-90deg); }
+.group.collapsed { margin-bottom: 8px; }
+.group.collapsed .group-title { margin-bottom: 0; border-bottom-color: var(--line); position: static; }
+.group.collapsed .grid { display: none; }
 .group-year, .group-count { font-size: 12px; font-weight: 500; color: var(--ink-3); }
 .group-count { margin-left: auto; }
+.group-more, .dl-more {
+  border: 1px solid var(--line); border-radius: 10px; background: var(--surface);
+  font-weight: 700; color: var(--ink-2); cursor: pointer;
+}
+.group-more { display: block; width: 100%; margin-top: 10px; padding: 10px; }
+.dl-more { flex: 0 0 120px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; }
+.dl-more small { font-weight: 500; color: var(--ink-3); }
+.feed-more { height: 1px; }
+/* 画面外のカード・作品は描画を省く（スクロールが軽くなる）。auto で一度測った大きさを覚える */
+.card { content-visibility: auto; contain-intrinsic-size: auto 180px auto 320px; }
+.group { content-visibility: auto; contain-intrinsic-size: auto 1200px; }
+.group.collapsed { content-visibility: visible; }
+.card:focus-visible { outline-offset: -3px; } /* content-visibility で外側がはみ出せないので内側に */
 
 .grid {
   display: grid;
