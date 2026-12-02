@@ -55,3 +55,19 @@ assert.deepEqual(b.contents, ['ベルト…1', '眼魂…1']);
 const c = parseFreeSpace('<div><span>登場！</span><br></div><br><strong>商品説明</strong><br><div><div>説明C</div></div><strong>セット内容</strong><br><div>カード…111種各1枚</div>');
 assert.deepEqual(c, { description: '登場！\n\n説明C', contents: ['カード…111種各1枚'] });
 console.log('free_space テスト OK');
+
+// データのおかしな所のチェック
+const { checkToys } = await import('./checks.mjs');
+const img = (f) => `https://assets-toy.bandai.co.jp/toy/ja/product/2026/10/x/${f}`;
+const okToy = { id: '1', name: 'PREMIUM DX ライドケミートレカ メモリアルセット', price: 7700, pbItem: '1000246043', images: [img('memorial_set_01.jpg')], hasDetailPage: true, detailFetchedAt: D, description: 'あ' };
+const lastGacha = { ...okToy, id: '21219', name: 'PREMIUM DX ライドケミートレカ ラストガッチャセット', images: [img('260907_pdx_rct_legend_rider_set_m_shouhin_img_01.jpg')] };
+const kindsOf = (list, opts) => checkToys(list, { today: D, ...opts }).map((i) => `${i.id}:${i.kind}`);
+assert.deepEqual(kindsOf([okToy]), [], '問題なし');
+assert.deepEqual(kindsOf([lastGacha]), ['21219:name-mismatch'], 'ラストガッチャセットに legend の画像');
+assert.deepEqual(kindsOf([lastGacha], { override: { 21219: { images: ['x'] } } }), [], '画像を差し替え済みなら出さない');
+assert.deepEqual(kindsOf([lastGacha], { checked: { 21219: ['name-mismatch'] } }), [], '確認済みなら出さない');
+assert.deepEqual(kindsOf([{ ...okToy, images: ['https://bandai-a.akamaihd.net/bc/img/model/b/1000077813_1.jpg'] }]), ['1:pbno-mismatch']);
+assert.deepEqual(kindsOf([{ ...okToy, description: '' }]), ['1:no-description']);
+assert.deepEqual(kindsOf([okToy, { ...okToy, id: '2' }]).sort(), ['1:dup-image', '2:dup-image']);
+assert.deepEqual(kindsOf([{ ...okToy, price: 10, releaseDate: '2099-01-01', preorderStart: '2026-05-01', preorderEnd: '2026-04-01' }]), ['1:bad-price', '1:bad-date', '1:bad-period']);
+console.log('checks テスト OK');

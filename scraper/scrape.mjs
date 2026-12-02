@@ -20,6 +20,7 @@ import { fileURLToPath } from 'node:url';
 import * as cheerio from 'cheerio';
 import { writeAppData } from './build.mjs';
 import { diffChanges, mergeChangeLog } from './changes.mjs';
+import { checkToys } from './checks.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -554,6 +555,14 @@ async function main() {
 
   // 4) 書き込み（ここまで来たら全取得に成功している）
   const toys = [...result.values()].sort((a, b) => String(b.id).localeCompare(String(a.id), 'en', { numeric: true }));
+
+  // 公式データのおかしな所（説明が読めない・画像が別商品っぽい など）を警告する
+  const issues = checkToys(toys, { override: extra.override, checked: extra.checked || {}, today });
+  if (issues.length) {
+    console.log(`データの確認が必要な商品: ${issues.length}件（確認して問題なければ extra.json の checked に書く）`);
+    for (const i of issues.slice(0, 30)) console.warn(`::warning::要確認 ${i.id} ${i.name}: ${i.detail}`);
+    if (issues.length > 30) console.warn(`  …ほか ${issues.length - 30}件（data/meta.json の issues に全部あります）`);
+  }
   const toysJson = JSON.stringify(toys, null, 1) + '\n';
 
   // 何も変わっていなければ meta も触らない（毎日空コミットしないため）
@@ -583,6 +592,7 @@ async function main() {
     newIds,
     initial: isInitial,
     unknownRiders,
+    issues,
   };
   await fs.writeFile(META_PATH, JSON.stringify(meta, null, 1) + '\n');
   const log = mergeChangeLog(prevChanges || [], today, changes);
