@@ -208,6 +208,15 @@
     </div>
   </dialog>
 
+  <dialog id="viewer" class="viewer" aria-label="画像を拡大">
+    <div class="viewer-stage" id="viewerStage"><img id="viewerImg" alt="" draggable="false"></div>
+    <button type="button" class="viewer-btn viewer-close" id="viewerClose" aria-label="閉じる">×</button>
+    <button type="button" class="viewer-btn viewer-prev" id="viewerPrev" aria-label="前の画像">‹</button>
+    <button type="button" class="viewer-btn viewer-next" id="viewerNext" aria-label="次の画像">›</button>
+    <p class="viewer-count" id="viewerCount"></p>
+    <p class="viewer-hint">ピンチ・ダブルタップで拡大</p>
+  </dialog>
+
   <dialog id="detail" class="detail">
     <div class="detail-inner" id="detailBody"></div>
   </dialog>

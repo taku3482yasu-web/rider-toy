@@ -1062,6 +1062,141 @@ function downloadIcs(items, filename) {
   setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
 
+// ---------- 画像の拡大（全画面ビューア） ----------
+// ピンチ・ダブルタップ・ホイールで拡大、拡大中はドラッグで移動、等倍のときは左右スワイプで前後の画像。
+// 指の動きは Pointer Events で自前で追う（ページ全体のピンチズームにならないよう touch-action: none）
+const viewer = { list: [], index: 0, scale: 1, x: 0, y: 0, pointers: new Map(), gesture: null, lastTap: 0 };
+const MAX_ZOOM = 5;
+
+function openViewer(list, index, alt) {
+  const dlg = $('#viewer');
+  Object.assign(viewer, { list, index });
+  $('#viewerImg').alt = alt || '';
+  showViewerImage();
+  if (typeof dlg.showModal === 'function') dlg.showModal();
+  else dlg.setAttribute('open', '');
+}
+function showViewerImage() {
+  const many = viewer.list.length > 1;
+  // プレバンの画像は拡大用にいちばん大きいサイズ（xl）を使う。読めなければ元のサイズ（エラー時に data-full へ）
+  const src = viewer.list[viewer.index];
+  const big = src.replace(/(akamaihd\.net\/bc\/img\/model\/)b\//, '$1xl/');
+  const img = $('#viewerImg');
+  if (big !== src) img.dataset.full = src;
+  else delete img.dataset.full;
+  img.src = big;
+  $('#viewerCount').textContent = many ? `${viewer.index + 1} / ${viewer.list.length}` : '';
+  $('#viewerPrev').hidden = $('#viewerNext').hidden = !many;
+  setZoom(1, 0, 0);
+}
+function stepViewer(d) {
+  if (viewer.list.length < 2) return;
+  viewer.index = (viewer.index + d + viewer.list.length) % viewer.list.length;
+  showViewerImage();
+}
+// 拡大しすぎ・画面の外へ行きすぎないようにしてから反映
+function setZoom(scale, x, y) {
+  const s = Math.min(MAX_ZOOM, Math.max(1, scale));
+  const stage = $('#viewerStage').getBoundingClientRect();
+  const limX = ((s - 1) * stage.width) / 2;
+  const limY = ((s - 1) * stage.height) / 2;
+  viewer.scale = s;
+  viewer.x = s === 1 ? 0 : Math.min(limX, Math.max(-limX, x));
+  viewer.y = s === 1 ? 0 : Math.min(limY, Math.max(-limY, y));
+  $('#viewerImg').style.transform = `translate(${viewer.x}px, ${viewer.y}px) scale(${viewer.scale})`;
+  $('#viewer').classList.toggle('zoomed', s > 1);
+}
+// 画面上の点 (cx, cy) を中心に倍率を変える（その点の下にある絵が動かないように）
+function zoomAt(scale, cx, cy) {
+  const r = $('#viewerStage').getBoundingClientRect();
+  const px = cx - (r.left + r.width / 2);
+  const py = cy - (r.top + r.height / 2);
+  const k = Math.min(MAX_ZOOM, Math.max(1, scale)) / viewer.scale;
+  setZoom(viewer.scale * k, px - (px - viewer.x) * k, py - (py - viewer.y) * k);
+}
+
+function setupViewer() {
+  const dlg = $('#viewer');
+  const stage = $('#viewerStage');
+  const pts = viewer.pointers;
+  const mid = () => {
+    const [a, b] = [...pts.values()];
+    return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, d: Math.hypot(a.x - b.x, a.y - b.y) };
+  };
+
+  stage.addEventListener('pointerdown', (e) => {
+    stage.setPointerCapture?.(e.pointerId);
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pts.size === 2) {
+      const m = mid();
+      viewer.gesture = { type: 'pinch', d: m.d, scale: viewer.scale, mx: m.x, my: m.y, x: viewer.x, y: viewer.y };
+    } else if (pts.size === 1) {
+      viewer.gesture = { type: 'drag', sx: e.clientX, sy: e.clientY, x: viewer.x, y: viewer.y, moved: false };
+    }
+  });
+  stage.addEventListener('pointermove', (e) => {
+    if (!pts.has(e.pointerId)) return;
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const g = viewer.gesture;
+    if (g?.type === 'pinch' && pts.size === 2) {
+      const m = mid();
+      // 指の間の距離で倍率、2 本指の中心の移動で位置
+      const r = stage.getBoundingClientRect();
+      const px = g.mx - (r.left + r.width / 2);
+      const py = g.my - (r.top + r.height / 2);
+      const s = Math.min(MAX_ZOOM, Math.max(1, (g.scale * m.d) / g.d));
+      const k = s / g.scale;
+      setZoom(s, px - (px - g.x) * k + (m.x - g.mx), py - (py - g.y) * k + (m.y - g.my));
+    } else if (g?.type === 'drag') {
+      const dx = e.clientX - g.sx;
+      const dy = e.clientY - g.sy;
+      if (Math.abs(dx) + Math.abs(dy) > 6) g.moved = true;
+      if (viewer.scale > 1) setZoom(viewer.scale, g.x + dx, g.y + dy);
+      else $('#viewerImg').style.transform = `translateX(${dx}px)`; // スワイプ中は少しついてくる
+    }
+  });
+  const end = (e) => {
+    if (!pts.has(e.pointerId)) return;
+    pts.delete(e.pointerId);
+    const g = viewer.gesture;
+    if (g?.type === 'drag' && pts.size === 0) {
+      const dx = e.clientX - g.sx;
+      if (viewer.scale === 1 && g.moved && Math.abs(dx) > 60) stepViewer(dx < 0 ? 1 : -1);
+      else if (viewer.scale === 1) setZoom(1, 0, 0);
+      if (!g.moved) {
+        // ダブルタップ: 等倍 ↔ 2.5 倍
+        const now = Date.now();
+        if (now - viewer.lastTap < 300) {
+          viewer.scale > 1 ? setZoom(1, 0, 0) : zoomAt(2.5, e.clientX, e.clientY);
+          viewer.lastTap = 0;
+        } else viewer.lastTap = now;
+      }
+    }
+    // ピンチの途中で 1 本離したら、残った指でドラッグを続ける
+    if (pts.size === 1) {
+      const [p] = [...pts.values()];
+      viewer.gesture = { type: 'drag', sx: p.x, sy: p.y, x: viewer.x, y: viewer.y, moved: true };
+    } else if (pts.size === 0) viewer.gesture = null;
+  };
+  stage.addEventListener('pointerup', end);
+  stage.addEventListener('pointercancel', end);
+  stage.addEventListener(
+    'wheel',
+    (e) => {
+      e.preventDefault();
+      zoomAt(viewer.scale * (e.deltaY < 0 ? 1.25 : 0.8), e.clientX, e.clientY);
+    },
+    { passive: false }
+  );
+  $('#viewerPrev').addEventListener('click', () => stepViewer(-1));
+  $('#viewerNext').addEventListener('click', () => stepViewer(1));
+  $('#viewerClose').addEventListener('click', () => dlg.close());
+  dlg.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowRight') stepViewer(1);
+    if (e.key === 'ArrowLeft') stepViewer(-1);
+  });
+}
+
 // ---------- 共有 ----------
 // スマホの共有メニュー（Web Share API）。使えないブラウザでは URL をコピー。?item=ID を開くとその商品の詳細が開く
 async function shareItem(id, btn) {
@@ -1300,6 +1435,12 @@ function bindEvents() {
     if (th) {
       $('#galleryMain').src = th.dataset.src;
       els.detail.querySelectorAll('.gthumb').forEach((b) => b.setAttribute('aria-pressed', String(b === th)));
+    }
+    // 大きい画像をタップしたら全画面で見る
+    if (e.target.id === 'galleryMain') {
+      const srcs = [...els.detail.querySelectorAll('.gthumb')].map((b) => b.dataset.src);
+      const list = srcs.length ? srcs : [e.target.getAttribute('src')];
+      openViewer(list, Math.max(0, list.indexOf(e.target.getAttribute('src'))), e.target.alt);
     }
   });
 
@@ -1624,6 +1765,7 @@ async function main() {
 
     setupUpdateBar();
     setupSettings();
+    setupViewer();
     const sharedWish = new URLSearchParams(location.search).get('wish');
     const sharedItem = new URLSearchParams(location.search).get('item');
     els.list.closest('.results').classList.remove('is-loading');
