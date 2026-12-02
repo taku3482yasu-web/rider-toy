@@ -241,8 +241,28 @@ function loadSearch() {
   return searchLoading;
 }
 
+// 検索用に文字をそろえる: 全角半角（ｶﾞｯﾁｬ→ガッチャ）・大文字小文字・カタカナ→ひらがな、
+// 空白・長音・中黒・記号の違いは無視。「がっちゃど」でも「ガッチャード」が見つかる
+function normSearch(s) {
+  return String(s || '')
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/[ァ-ヶ]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0x60))
+    .replace(/[\s　ー〜~・･\-‐－―−_.,、。!！?？&＆'’"”()（）「」『』\[\]【】/／]/g, '');
+}
+const hayCache = new Map(); // id -> そろえた商品名＋説明文
+function hayOf(t) {
+  let h = hayCache.get(t.id);
+  if (h === undefined) {
+    // 作品名も入れる（「がっちゃーど」で、名前にガッチャードと付かないガッチャードの商品も出る）
+    h = normSearch(`${t.name} ${riderKeysOf(t).map((k) => riderLabel(k)).join(' ')} ${searchText?.[t.id] || ''}`);
+    if (searchText) hayCache.set(t.id, h); // 説明文が届く前の分は覚えない
+  }
+  return h;
+}
+
 function filtered() {
-  const words = state.q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const words = state.q.trim().split(/[\s　]+/).map(normSearch).filter(Boolean);
   if (words.length && !searchText) loadSearch(); // 届くまでは商品名だけで探す
   const min = state.min === '' ? null : Number(state.min);
   const max = state.max === '' ? null : Number(state.max);
@@ -260,7 +280,7 @@ function filtered() {
     if (state.own === 'no' && own.has(t.id)) return false;
     if (state.own === 'yes' && !own.has(t.id)) return false;
     if (words.length) {
-      const hay = `${t.name} ${searchText?.[t.id] || ''}`.toLowerCase();
+      const hay = hayOf(t);
       if (!words.every((w) => hay.includes(w))) return false;
     }
     return true;
@@ -1891,6 +1911,7 @@ async function loadData(fresh = false) {
   }
   // 説明文などは次に開いたときに読み直す
   details.clear();
+  hayCache.clear();
   searchText = null;
   searchLoading = null;
 }
