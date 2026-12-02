@@ -815,6 +815,34 @@ function openDetail(id) {
   });
 }
 
+// 関連商品: 同じ作品の同じカテゴリを最大 10 件。変身ベルトなら同じ作品のキーアイテム
+// （カプセム・ライドウォッチなど）を先に並べる
+const RELATED_MAX = 10;
+function relatedItems(t) {
+  const key = riderKey(t);
+  const same = toys.filter((x) => x.id !== t.id && riderKey(x) === key).sort(compare('dateDesc'));
+  const keyItems = t.category === 'belt' ? same.filter((x) => catsOf(x).includes('linkitem')) : [];
+  const sameCat = same.filter((x) => catsOf(x).includes(t.category));
+  return [...new Set([...keyItems, ...sameCat])].slice(0, RELATED_MAX);
+}
+function relatedHtml(t) {
+  const list = relatedItems(t);
+  if (!list.length) return '';
+  const title = t.category === 'belt' ? '同じ作品のキーアイテム・変身ベルト' : `同じ作品の${CAT_LABEL[t.category] || 'その他'}`;
+  return `
+    <h3 class="sub">${esc(title)}</h3>
+    <div class="rel-row">${list
+      .map(
+        (x) => `
+      <button type="button" class="rel-item" data-rel="${esc(x.id)}">
+        ${thumbImg(x, 96)}
+        <span class="rel-name">${esc(x.name)}</span>
+        <span class="rel-price">${esc(fmtPrice(x.price))}</span>
+      </button>`
+      )
+      .join('')}</div>`;
+}
+
 // more: 詳細ファイルの中身。null は読み込み中、undefined は読めなかった
 function showDetail(base, more) {
   const t = { ...base, ...(more || {}) };
@@ -869,6 +897,7 @@ function showDetail(base, more) {
     <div class="detail-buttons">
       ${icsEvents(t).length ? `<button type="button" class="sub-btn" data-ics="${esc(t.id)}">📅 カレンダーに追加</button>` : ''}
     </div>
+    ${relatedHtml(t)}
     <a class="official" href="${esc(t.url)}" target="_blank" rel="noopener">${t.url.includes('p-bandai.jp') ? 'プレミアムバンダイで見る ↗' : '公式ページで見る ↗'}</a>
   `;
   if (els.detail.open) return; // 説明が届いて描き直したときは、開き直さない・スクロールも戻さない
@@ -1157,6 +1186,12 @@ function bindEvents() {
     if (ownB) {
       toggleOwn(ownB.dataset.own);
       syncOwn(ownB.dataset.own);
+    }
+    const rel = e.target.closest('[data-rel]');
+    if (rel) {
+      openDetail(rel.dataset.rel);
+      els.detail.scrollTop = 0;
+      return;
     }
     const ics = e.target.closest('[data-ics]');
     if (ics) {
