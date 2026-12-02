@@ -75,6 +75,7 @@ data/search.json                  説明文の検索用（検索したときに�
 data/meta.json                    最終更新日時・件数・今回の新着 ID
 scraper/scrape.mjs                取得スクリプト（Node.js 18 以上・依存は cheerio のみ）
 scraper/build.mjs                 toys.json からアプリ用ファイルを作る（scrape.mjs が最後に呼ぶ。単独でも node build.mjs）
+scraper/checks.mjs                公式データのおかしな所を見つける（警告だけ）
 scraper/changes.mjs               前回との差分（予約開始・再販・価格変更・発売日決定・延期）を作る
 scraper/test.mjs                  保存した HTML で解析部分だけ確かめるテスト
 scraper/test-changes.mjs          変化の判定・アプリ用データのテスト（Actions でも毎回実行）
@@ -129,6 +130,12 @@ node scrape.mjs --max-pages 1 --limit 12 --max-details 3  # 試運転（少し�
 - 前回との差分から変化を `data/changes.json` に記録（`scraper/changes.mjs`。直近 60 日分）。種類は
   予約開始（受付中になった）・再販（予約終了→受付中、または予約開始日が新しくなった）・価格変更・
   発売日決定（発売日が付いた）・延期（発売日が後ろへ）・発売日変更（前へ）。テストは `node test-changes.mjs`
+- 詳細ページの本文は 3 通りの書き方がある（古い `.description`／`.free_space` に太字の見出し「■商品説明」「商品説明」など）。
+  読み方を変えたら `scrape.mjs` の `DETAIL_PARSER` を上げると、説明が空だった商品だけ一度取り直す
+- 取得の最後に公式データのおかしな所をチェックし、Actions のログに「要確認」の警告を出す（`scraper/checks.mjs`。データは変えない）。
+  説明が読めない・画像がない・ほかの商品と同じ画像・画像のファイル名のプレバン番号が違う・ファイル名の英単語（legend など）が
+  商品名にない・価格や日付がおかしい。全部 `data/meta.json` の `issues` にも残る。確認して問題なければ `extra.json` の `checked` に書く
+- 公式ページの画像が間違っている商品は `extra.json` の `override` で `images` を差し替える（例 21219 ラストガッチャセット）
 
 ## 公式サイトに載らない商品を手で足す（data/extra.json）
 
