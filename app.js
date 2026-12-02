@@ -848,11 +848,88 @@ function renderCollection() {
               <span class="col-num"><strong>${g.owned}</strong>/${g.total}（${pct}%）</span>
             </div>
             <div class="col-bar" role="progressbar" aria-label="${esc(label)}の集め具合" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><span style="width:${pct}%"></span></div>
-            ${rest ? `<button type="button" class="link-btn col-missing" data-missing="${esc(g.rider)}|${esc(g.cat)}">足りない物 ${rest}件を見る ›</button>` : '<span class="col-complete">コンプリート！</span>'}
+            <div class="col-actions">${rest ? `<button type="button" class="link-btn col-missing" data-missing="${esc(g.rider)}|${esc(g.cat)}">足りない物 ${rest}件を見る ›</button>` : '<span class="col-complete">コンプリート！</span>'}<button type="button" class="link-btn" data-colcard="${esc(g.rider)}|${esc(g.cat)}">🖼 カードにする</button></div>
           </li>`;
         })
         .join('')}</ul>
     </section>`;
+}
+
+// コレクションカード: 作品×カテゴリの全商品を並べ、持ってる物はカラー・ない物はうすく。
+// 公式の画像は別のサイトからは画像ファイルに書き出せない（CORS がない）ので、画面をスクショしてもらう形。
+// 共有 URL（?col=作品.カテゴリ&have=id,…）で、相手の端末でも同じカードを開ける
+let colCardState = null; // { rider, cat, have:Set, shared }
+function colItems(rider, cat) {
+  return toys
+    .filter((t) => riderKeysOf(t).includes(rider) && catsOf(t).includes(cat))
+    .sort((a, b) => (sortDate(a) || '9999').localeCompare(sortDate(b) || '9999') || idNum(a) - idNum(b));
+}
+function openColCard(rider, cat, have = own, shared = false) {
+  const list = colItems(rider, cat);
+  if (!list.length) return;
+  const ids = new Set(list.map((t) => t.id));
+  const mine = new Set([...have].filter((id) => ids.has(id)));
+  colCardState = { rider, cat, have: mine, shared };
+  const pct = Math.round((mine.size / list.length) * 100);
+  const title = `${riderLabel(rider)} の ${CAT_LABEL[cat] || 'その他'}`;
+  $('#colCardBody').innerHTML = `
+    <p class="colcard-kicker">${shared ? '共有されたコレクション' : 'わたしのコレクション'}</p>
+    <h2 class="colcard-title">${esc(title)}</h2>
+    <p class="colcard-num"><strong>${mine.size}</strong> / ${list.length}<span>${pct}%</span>${mine.size === list.length ? '<em>コンプリート！</em>' : ''}</p>
+    <div class="col-bar"><span style="width:${pct}%"></span></div>
+    <ul class="colcard-grid">${list
+      .map((t) => {
+        const on = mine.has(t.id);
+        return `<li class="${on ? 'on' : 'off'}" data-id="${esc(t.id)}" title="${esc(t.name)}">${thumbImg(t, 72)}${on ? '<span class="colcard-check">✓</span>' : ''}</li>`;
+      })
+      .join('')}</ul>
+    <p class="colcard-foot">ライダーおもちゃ図鑑 ・ ${esc(fmtDate(TODAY))}</p>`;
+  $('#colCardNote').textContent = shared
+    ? 'カラーの物が、共有した人の持ってる物です。商品をタップすると詳細が見られます。'
+    : 'スクリーンショットを撮ると、画像として保存・SNS に投稿できます。「この画面を共有」で、相手の端末でもこのカードを開ける URL を送れます。';
+  $('#colCardShare').hidden = shared;
+  const dlg = $('#colCard');
+  if (!dlg.open) {
+    if (typeof dlg.showModal === 'function') dlg.showModal();
+    else dlg.setAttribute('open', '');
+  }
+  dlg.scrollTop = 0;
+}
+function colCardUrl() {
+  const s = colCardState;
+  return `${SITE_URL}?col=${encodeURIComponent(`${s.rider}.${s.cat}`)}&have=${[...s.have].map(encodeURIComponent).join(',')}`;
+}
+function setupColCard() {
+  const dlg = $('#colCard');
+  dlg.addEventListener('click', (e) => {
+    if (e.target === dlg || e.target.closest('[data-close-colcard]')) return dlg.close();
+    const item = e.target.closest('[data-id]');
+    if (item) {
+      dlg.close();
+      openDetail(item.dataset.id);
+    }
+  });
+  $('#colCardShare').addEventListener('click', async (e) => {
+    const url = colCardUrl();
+    const text = `${riderLabel(colCardState.rider)} の ${CAT_LABEL[colCardState.cat] || 'その他'} ${colCardState.have.size}/${colItems(colCardState.rider, colCardState.cat).length}`;
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: 'ライダーおもちゃ図鑑', text, url });
+        return;
+      } catch (err) {
+        if (err?.name === 'AbortError') return;
+      }
+    }
+    copyText(url, e.currentTarget);
+  });
+}
+// ?col=作品.カテゴリ&have=id,… で開いたとき
+function checkSharedCol(p) {
+  const col = p.get('col');
+  if (!col) return;
+  const [rider, cat] = col.split('.');
+  const have = new Set(cleanIds((p.get('have') || '').split(',')));
+  if (rider && cat) openColCard(rider, cat, have, true);
 }
 
 // 1) ほしいもの: これから発売・予約受付中のものを日付が近い順 → 発売済みは後ろに新しい順
@@ -1650,6 +1727,12 @@ function bindEvents() {
     if (more) return moreInGroup(Number(more.dataset.groupMore));
     const rss = e.target.closest('[data-rss]');
     if (rss) return copyText(FEED_URL, rss);
+    const cc = e.target.closest('[data-colcard]');
+    if (cc) {
+      const [rider, cat] = cc.dataset.colcard.split('|');
+      openColCard(rider, cat);
+      return;
+    }
     const missing = e.target.closest('[data-missing]');
     if (missing) {
       const [rider, cat] = missing.dataset.missing.split('|');
@@ -2103,8 +2186,10 @@ async function main() {
     setupUpdateBar();
     setupSettings();
     setupViewer();
+    setupColCard();
     const sharedWish = new URLSearchParams(location.search).get('wish');
     const sharedItem = new URLSearchParams(location.search).get('item');
+    const startParams = new URLSearchParams(location.search); // ?col= は update() で URL から消えるので先に取っておく
     els.list.closest('.results').classList.remove('is-loading');
     readQuery();
     loadWish();
@@ -2117,6 +2202,7 @@ async function main() {
     checkDeadlineSoon();
     update(); // ?wish= は URL から消える（状態として持たない）
     checkSharedWish(sharedWish);
+    checkSharedCol(startParams);
     if (sharedItem) openDetail(sharedItem); // 共有 URL（?item=ID）で開いたら、その商品の詳細を開く
   } catch (err) {
     console.error(err);
