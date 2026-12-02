@@ -11,10 +11,29 @@
   --pb: #6b3fa0;
   --radius: 12px;
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.06), 0 2px 8px rgba(0, 0, 0, 0.05);
+  --header-bg: #1d1b19;
+  --header-ink: #f6f4f0;
   color-scheme: light;
 }
+/* 暗い色: 設定の「画面の色」が「暗い」、または「自動」でスマホが暗い設定のとき */
+:root[data-theme="dark"] {
+  --bg: #141312;
+  --surface: #1e1c1a;
+  --ink: #f1eee9;
+  --ink-2: #bdb6ac;
+  --ink-3: #8f887e;
+  --line: #34302c;
+  --accent: #ff4d63;
+  --accent-ink: #1a0005;
+  --accent-soft: #3a1a20;
+  --pb: #b693e6;
+  --shadow: none;
+  color-scheme: dark;
+  --header-bg: #0b0a09;
+  --header-ink: #f1eee9;
+}
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     --bg: #141312;
     --surface: #1e1c1a;
     --ink: #f1eee9;
@@ -27,6 +46,8 @@
     --pb: #b693e6;
     --shadow: none;
     color-scheme: dark;
+    --header-bg: #0b0a09;
+    --header-ink: #f1eee9;
   }
 }
 
@@ -47,8 +68,8 @@ a { color: var(--accent); }
 
 /* ---------- ヘッダー ---------- */
 .site-header {
-  background: var(--ink);
-  color: var(--bg);
+  background: var(--header-bg);
+  color: var(--header-ink);
   border-bottom: 4px solid var(--accent);
 }
 .header-inner {
@@ -725,3 +746,10 @@ input:focus-visible, select:focus-visible, button:focus-visible {
 .file-btn:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
 .backup-notice { border-left-color: #1c7ed6; }
 .backup-notice .notice-text::before { content: "💾 "; }
+
+/* ---------- 暗い色でも読める色（白い文字のバッジは、明るさが変わる変数を使わない） ---------- */
+.k-release { background: #3d3a36; }
+.k-end, .badge-pb { background: #6b3fa0; }
+:root[data-theme="dark"] .k-release { background: #57524c; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .k-release { background: #57524c; } }
+.theme-seg { flex-wrap: wrap; }

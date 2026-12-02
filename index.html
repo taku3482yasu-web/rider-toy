@@ -15,6 +15,8 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
   <meta name="apple-mobile-web-app-title" content="おもちゃ図鑑">
+  <!-- 画面の色（設定）を、描く前に当てる（一瞬白くならないように） -->
+  <script>try{var th=localStorage.getItem('riderToy.theme');if(th==='light'||th==='dark')document.documentElement.dataset.theme=th}catch(e){}</script>
   <link rel="stylesheet" href="style.css">
   <!-- 一覧のデータは app.js を待たずに読み始める -->
   <link rel="preload" href="data/list.json" as="fetch" crossorigin>
@@ -196,6 +198,14 @@
         <h2 class="detail-name">設定・引き継ぎ</h2>
         <button type="button" class="icon-btn" data-close-settings aria-label="閉じる">×</button>
       </div>
+      <h3 class="sub">画面の色</h3>
+      <div class="seg theme-seg" id="themeSeg" role="group" aria-label="画面の色">
+        <button type="button" data-theme-v="auto" title="スマホの設定に合わせる">自動</button>
+        <button type="button" data-theme-v="light">明るい</button>
+        <button type="button" data-theme-v="dark">暗い</button>
+      </div>
+
+      <h3 class="sub">引き継ぎ</h3>
       <p class="help-note">ほしいもの・持ってる・買った記録は、この端末のブラウザの中だけに保存されています。機種変更やブラウザのデータ削除で消えるので、ときどき書き出して取っておいてください。</p>
 
       <h3 class="sub">書き出し</h3>

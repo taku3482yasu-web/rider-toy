@@ -1144,7 +1144,7 @@ function renderControls() {
   els.tabs
     .querySelectorAll('[data-view]')
     .forEach((b) => b.setAttribute('aria-current', String(b.dataset.view === state.view)));
-  document.querySelectorAll('.seg').forEach((seg) => {
+  document.querySelectorAll('.seg[data-key]').forEach((seg) => {
     const v = state[seg.dataset.key];
     seg.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === v)));
   });
@@ -1666,7 +1666,7 @@ function bindEvents() {
     state.order = state.order === 'desc' ? 'asc' : 'desc';
     update();
   });
-  document.querySelectorAll('.seg').forEach((seg) =>
+  document.querySelectorAll('.seg[data-key]').forEach((seg) =>
     seg.addEventListener('click', (e) => {
       const b = e.target.closest('button');
       if (!b) return;
@@ -1953,6 +1953,31 @@ async function copyText(text, btn) {
   }
 }
 
+// ---------- 画面の色（自動・明るい・暗い） ----------
+// 自動は data-theme なし（CSS の prefers-color-scheme に任せる）。index.html の head でも同じものを先に当てている
+const THEME_KEY = 'riderToy.theme';
+function currentTheme() {
+  const v = storageGet(THEME_KEY);
+  return v === 'light' || v === 'dark' ? v : 'auto';
+}
+function applyTheme(v) {
+  if (v === 'auto') delete document.documentElement.dataset.theme;
+  else document.documentElement.dataset.theme = v;
+  const dark = v === 'dark' || (v === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#0b0a09' : '#1d1b19');
+  document.querySelectorAll('[data-theme-v]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.themeV === v)));
+}
+function setupTheme() {
+  applyTheme(currentTheme());
+  $('#themeSeg').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-theme-v]');
+    if (!b) return;
+    storageSet(THEME_KEY, b.dataset.themeV === 'auto' ? '' : b.dataset.themeV);
+    applyTheme(b.dataset.themeV);
+  });
+  matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', () => applyTheme(currentTheme()));
+}
+
 // ---------- 書き出しの思い出させ ----------
 // 最後に書き出してから BACKUP_DAYS 日たったら、開いたときに 1 回だけお知らせ（出したら次も BACKUP_DAYS 日あける）
 const BACKUP_KEY = 'riderToy.lastBackup';
@@ -2119,6 +2144,7 @@ function isStandalone() {
   return window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 }
 function setupApp() {
+  setupTheme();
   const btn = $('#installBtn');
   const help = $('#installHelp');
   const badge = $('#offlineBadge');
