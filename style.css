@@ -633,3 +633,36 @@ input:focus-visible, select:focus-visible, button:focus-visible {
 .hint-text { font-size: 12px; color: var(--ink-2); line-height: 1.5; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .hint-meta { font-size: 11px; color: var(--accent, #c0392b); font-weight: 700; }
 @media (max-width: 420px) { .hint img { width: 96px; } }
+
+/* ---------- これから払うお金 ---------- */
+.plan {
+  margin-bottom: 16px; padding: 10px 14px; background: var(--surface);
+  border: 1px solid var(--line); border-radius: var(--radius);
+}
+.plan .news-title small { font-size: 11px; font-weight: 500; color: var(--ink-3); }
+.plan-budget { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 4px 0 10px; font-size: 13px; font-weight: 700; color: var(--ink-2); }
+.plan-budget input { width: 110px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--ink); }
+.plan-over { padding: 2px 8px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-size: 12px; }
+.plan-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.plan-row summary, .plan-empty {
+  display: grid; grid-template-columns: 4.6em 1fr auto; align-items: center; gap: 8px;
+  padding: 6px 2px; cursor: pointer; list-style: none;
+}
+.plan-row summary::-webkit-details-marker { display: none; }
+.plan-empty { cursor: default; color: var(--ink-3); }
+.plan-m { font-size: 13px; font-weight: 700; white-space: nowrap; }
+.plan-bar { position: relative; height: 12px; border-radius: 6px; background: var(--bg); overflow: visible; }
+.plan-bar > span { display: block; height: 100%; border-radius: 6px; background: var(--pb); opacity: 0.75; }
+.plan-bar > i { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--ink-3); }
+.plan-row.over .plan-bar > span { background: var(--accent); opacity: 1; }
+.plan-row.over .plan-v { color: var(--accent); }
+.plan-v { font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+.plan-v small { margin-left: 4px; font-size: 11px; font-weight: 500; color: var(--ink-3); }
+.plan-empty .plan-v { color: var(--ink-3); font-weight: 500; }
+.plan-items { list-style: none; margin: 0 0 6px; padding: 4px 0 4px 4.6em; display: grid; gap: 4px; }
+.plan-items li { display: grid; grid-template-columns: 3.2em 1fr auto; gap: 6px; font-size: 12px; cursor: pointer; }
+.plan-items li span { color: var(--ink-3); }
+.plan-items li b { font-weight: 700; font-variant-numeric: tabular-nums; }
+.plan-undated { margin-top: 6px; font-size: 13px; color: var(--ink-2); }
+.plan-undated summary { cursor: pointer; padding: 4px 0; }
+.plan-undated .plan-items { padding-left: 0; }

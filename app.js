@@ -813,7 +813,83 @@ function renderCollection() {
 
 // 1) ほしいもの: これから発売・予約受付中のものを日付が近い順 → 発売済みは後ろに新しい順
 function renderWish(items) {
-  return renderCollection() + renderSpend() + renderWishList(items);
+  return renderPlan() + renderCollection() + renderSpend() + renderWishList(items);
+}
+
+// これから払うお金: まだ持ってないほしいものを、発売月（プレバンは発送月）ごとに。月の予算を超える月は赤
+const BUDGET_KEY = 'riderToy.budget';
+const PLAN_MONTHS = 12;
+function loadBudget() {
+  const n = Number(storageGet(BUDGET_KEY));
+  return Number.isFinite(n) && n > 0 ? Math.round(n) : null;
+}
+function planStats() {
+  const ym = TODAY.slice(0, 7);
+  const toBuy = toys.filter((t) => wish.has(t.id) && !own.has(t.id));
+  const byMonth = new Map();
+  const undated = [];
+  let past = 0;
+  for (const t of toBuy) {
+    const m = (t.releaseDate || t.releaseMonth || '').slice(0, 7);
+    if (!m) undated.push(t);
+    else if (m < ym) past++;
+    else {
+      if (!byMonth.has(m)) byMonth.set(m, []);
+      byMonth.get(m).push(t);
+    }
+  }
+  const sum = (list) => list.reduce((n, t) => n + (t.price || 0), 0);
+  const last = [...byMonth.keys()].sort().pop() || ym;
+  const months = [];
+  for (let m = ym; m <= last && months.length < PLAN_MONTHS; m = shiftMonth(m, 1)) {
+    const list = (byMonth.get(m) || []).sort((a, b) => sortDate(a).localeCompare(sortDate(b)));
+    months.push({ m, list, total: sum(list) });
+  }
+  const later = [...byMonth].filter(([m]) => !months.some((x) => x.m === m)).flatMap(([, l]) => l);
+  return { months, undated, later, past, sum };
+}
+function planMonth(m) {
+  if (m === TODAY.slice(0, 7)) return '今月';
+  return m.slice(0, 4) === TODAY.slice(0, 4) ? `${Number(m.slice(5))}月` : `'${m.slice(2, 4)}年${Number(m.slice(5))}月`;
+}
+function renderPlan() {
+  const { months, undated, later, past, sum } = planStats();
+  const count = months.reduce((n, x) => n + x.list.length, 0);
+  if (!count && !undated.length) return '';
+  const budget = loadBudget();
+  const yen = (n) => `${n.toLocaleString('ja-JP')}円`;
+  const max = Math.max(1, budget || 0, ...months.map((x) => x.total));
+  const over = budget ? months.filter((x) => x.total > budget).length : 0;
+  const itemLine = (t) =>
+    `<li data-id="${esc(t.id)}" tabindex="0" role="button"><span>${esc(t.releaseDate ? `${Number(t.releaseDate.slice(8))}日` : '日未定')}</span>${esc(t.name)}<b>${t.price == null ? '価格未定' : yen(t.price)}</b></li>`;
+  return `
+    <section class="plan">
+      <h2 class="news-title">これから払うお金 <small>まだ持ってないほしいもの ・ 発売月（プレバンは発送月）ごと</small></h2>
+      <label class="plan-budget">月の予算
+        <input type="number" inputmode="numeric" min="0" step="1000" data-budget value="${budget ?? ''}" placeholder="例 10000">円
+        ${over ? `<span class="plan-over">予算オーバー ${over}か月</span>` : ''}
+      </label>
+      <ul class="plan-list">${months
+        .map((x) => {
+          const isOver = budget && x.total > budget;
+          return `
+        <li class="plan-row${isOver ? ' over' : ''}${x.list.length ? '' : ' none'}">
+          ${
+            x.list.length
+              ? `<details><summary>
+            <span class="plan-m">${planMonth(x.m)}</span>
+            <span class="plan-bar"><span style="width:${Math.round((x.total / max) * 100)}%"></span>${budget ? `<i style="left:${Math.round((budget / max) * 100)}%"></i>` : ''}</span>
+            <span class="plan-v">${yen(x.total)}<small>${x.list.length}件</small></span>
+          </summary><ul class="plan-items">${x.list.map(itemLine).join('')}</ul></details>`
+              : `<div class="plan-empty"><span class="plan-m">${planMonth(x.m)}</span><span class="plan-v">—</span></div>`
+          }
+        </li>`;
+        })
+        .join('')}</ul>
+      ${later.length ? `<p class="help-note">それより先: ${later.length}件 ${yen(sum(later))}</p>` : ''}
+      ${undated.length ? `<details class="plan-undated"><summary>発売時期がまだ決まっていない ${undated.length}件 ${yen(sum(undated))}</summary><ul class="plan-items">${undated.map(itemLine).join('')}</ul></details>` : ''}
+      ${past ? `<p class="help-note">発売済みでまだ ✓ がない ${past}件は入れていません。買ったら ✓ を付けてください。</p>` : ''}
+    </section>`;
 }
 function renderWishList(items) {
   if (!wish.size) {
@@ -1534,6 +1610,13 @@ function bindEvents() {
     box.addEventListener('click', onItemClick);
     box.addEventListener('keydown', onItemKey);
   }
+  // 月の予算（これから払うお金）
+  els.list.addEventListener('change', (e) => {
+    if (!e.target.matches('[data-budget]')) return;
+    const n = Math.round(Number(e.target.value));
+    storageSet(BUDGET_KEY, Number.isFinite(n) && n > 0 ? String(n) : '');
+    render();
+  });
 
   els.tabs.addEventListener('click', (e) => {
     const b = e.target.closest('[data-view]');
