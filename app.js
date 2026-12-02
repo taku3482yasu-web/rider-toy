@@ -895,6 +895,7 @@ function showDetail(base, more) {
     ${t.note ? `<p class="note">${esc(t.note)}</p>` : ''}
     ${t.source === 'manual' ? '<p class="note manual">公式おもちゃサイトには載っていない商品です。ニュース記事などをもとに手で追加しました。</p>' : ''}
     <div class="detail-buttons">
+      <button type="button" class="sub-btn" data-share="${esc(t.id)}">↗ 共有</button>
       ${icsEvents(t).length ? `<button type="button" class="sub-btn" data-ics="${esc(t.id)}">📅 カレンダーに追加</button>` : ''}
     </div>
     ${relatedHtml(t)}
@@ -993,6 +994,23 @@ function downloadIcs(items, filename) {
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+
+// ---------- 共有 ----------
+// スマホの共有メニュー（Web Share API）。使えないブラウザでは URL をコピー。?item=ID を開くとその商品の詳細が開く
+async function shareItem(id, btn) {
+  const t = toys.find((x) => x.id === id);
+  if (!t) return;
+  const url = `${SITE_URL}?item=${encodeURIComponent(t.id)}`;
+  if (navigator.share) {
+    try {
+      await navigator.share({ title: t.name, text: `${t.name}（${fmtPrice(t.price)}）`, url });
+      return;
+    } catch (err) {
+      if (err?.name === 'AbortError') return; // 共有メニューを閉じただけ
+    }
+  }
+  copyText(url, btn);
 }
 
 // ---------- イベント ----------
@@ -1193,6 +1211,8 @@ function bindEvents() {
       els.detail.scrollTop = 0;
       return;
     }
+    const share = e.target.closest('[data-share]');
+    if (share) shareItem(share.dataset.share, share);
     const ics = e.target.closest('[data-ics]');
     if (ics) {
       const t = toys.find((x) => x.id === ics.dataset.ics);
@@ -1493,6 +1513,7 @@ async function main() {
     setupUpdateBar();
     setupSettings();
     const sharedWish = new URLSearchParams(location.search).get('wish');
+    const sharedItem = new URLSearchParams(location.search).get('item');
     els.list.closest('.results').classList.remove('is-loading');
     readQuery();
     loadWish();
@@ -1503,6 +1524,7 @@ async function main() {
     checkWishChanges();
     update(); // ?wish= は URL から消える（状態として持たない）
     checkSharedWish(sharedWish);
+    if (sharedItem) openDetail(sharedItem); // 共有 URL（?item=ID）で開いたら、その商品の詳細を開く
   } catch (err) {
     console.error(err);
     els.updated.textContent = '';
