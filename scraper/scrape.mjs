@@ -18,6 +18,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as cheerio from 'cheerio';
+import { writeAppData } from './build.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -495,7 +496,9 @@ async function main() {
     prevToysJson = await fs.readFile(TOYS_PATH, 'utf8');
   } catch {}
   if (prevToysJson === toysJson) {
-    console.log('変更なし。ファイルは書き換えません');
+    // アプリ用ファイルがない・古い形のときだけ作り直す（中身が同じなら書き換えない）
+    if (await writeAppData(toys)) console.log('アプリ用データだけ作り直しました');
+    console.log('変更なし。toys.json は書き換えません');
     return;
   }
 
@@ -511,6 +514,7 @@ async function main() {
     unknownRiders,
   };
   await fs.writeFile(META_PATH, JSON.stringify(meta, null, 1) + '\n');
+  await writeAppData(toys);
   console.log(`== 完了: 全${toys.length}件（新着${newIds.length}件）==`);
 }
 

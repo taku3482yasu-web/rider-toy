@@ -65,6 +65,9 @@ let riderInfo = new Map(); // code -> riders.json の要素
 let freshIds = new Set(); // 前回から増えた商品
 let showFreshOnly = false;
 let wish = new Set(); // ほしいものリスト（商品 ID）
+const details = new Map(); // 作品キー -> Promise<{ id: 説明文・全画像など }>（詳細を開いたときに読む）
+let searchText = null; // id -> 説明文・セット内容（小文字）。検索欄に文字が入ったときだけ読む
+let searchLoading = null;
 
 const state = {
   q: '',
@@ -194,18 +197,39 @@ function writeQuery() {
 }
 
 // ---------- 絞り込み・並び替え ----------
+// list.json は [rider] / [category] と同じときは riders / categories を省いている
+const ridersOf = (t) => (t.riders?.length ? t.riders : t.rider ? [t.rider] : []);
+const catsOf = (t) => t.categories || [t.category];
+
+// 説明文の検索用データ（gzip で約 150KB）は、検索欄に文字が入ったときに初めて読む
+function loadSearch() {
+  searchLoading ??= fetch('data/search.json')
+    .then((r) => (r.ok ? r.json() : null))
+    .catch(() => null)
+    .then((obj) => {
+      if (!obj) {
+        searchLoading = null; // 読めなかったら次の検索でもう一度
+        return;
+      }
+      searchText = obj;
+      if (state.q.trim()) render();
+    });
+  return searchLoading;
+}
+
 function filtered() {
   const words = state.q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (words.length && !searchText) loadSearch(); // 届くまでは商品名だけで探す
   const min = state.min === '' ? null : Number(state.min);
   const max = state.max === '' ? null : Number(state.max);
   return toys.filter((t) => {
     if (showFreshOnly && !freshIds.has(t.id)) return false;
     if (state.riders.size) {
-      const codes = t.riders?.length ? t.riders.filter((c) => riderInfo.has(c)) : [];
+      const codes = ridersOf(t).filter((c) => riderInfo.has(c));
       const keys = codes.length ? codes : [OTHER_RIDER];
       if (!keys.some((c) => state.riders.has(c))) return false;
     }
-    if (state.cats.size && !(t.categories || [t.category]).some((c) => state.cats.has(c))) return false;
+    if (state.cats.size && !catsOf(t).some((c) => state.cats.has(c))) return false;
     if (min != null && (t.price == null || t.price < min)) return false;
     if (max != null && (t.price == null || t.price > max)) return false;
     if (state.rel === 'pre' && isReleased(t)) return false;
@@ -214,7 +238,7 @@ function filtered() {
     if (state.shop === 'general' && t.isPremiumBandai) return false;
     if (state.newOnly && !isNew(t)) return false;
     if (words.length) {
-      const hay = `${t.name} ${t.description || ''} ${(t.contents || []).join(' ')}`.toLowerCase();
+      const hay = `${t.name} ${searchText?.[t.id] || ''}`.toLowerCase();
       if (!words.every((w) => hay.includes(w))) return false;
     }
     return true;
@@ -636,7 +660,7 @@ function buildChips() {
     .join('');
 
   const catCounts = new Map();
-  for (const t of toys) for (const c of t.categories || [t.category]) catCounts.set(c, (catCounts.get(c) || 0) + 1);
+  for (const t of toys) for (const c of catsOf(t)) catCounts.set(c, (catCounts.get(c) || 0) + 1);
   els.catChips.innerHTML = CATEGORIES.map(
     ([c, label]) =>
       `<button type="button" class="chip" data-cat="${c}" ${catCounts.get(c) ? '' : 'disabled'}>${esc(label)}<small>${catCounts.get(c) || 0}</small></button>`
@@ -646,9 +670,36 @@ function buildChips() {
 }
 
 // ---------- 詳細 ----------
+// 詳細ファイルの分け方（scraper/build.mjs の detailKey と同じ）
+const detailKey = (t) => (t.rider && /^[\w-]+$/.test(t.rider) ? t.rider : '_other');
+function loadDetail(key) {
+  if (!details.has(key)) {
+    const p = fetch(`data/detail/${key}.json`)
+      .then((r) => (r.ok ? r.json() : {}))
+      .catch(() => {
+        details.delete(key); // オフラインなどで読めなかったら、次に開いたときにもう一度
+        return null;
+      });
+    details.set(key, p);
+  }
+  return details.get(key);
+}
+
+let openId = null;
 function openDetail(id) {
-  const t = toys.find((x) => x.id === id);
-  if (!t) return;
+  const base = toys.find((x) => x.id === id);
+  if (!base) return;
+  openId = id;
+  const p = loadDetail(detailKey(base));
+  showDetail(base, null);
+  p.then((obj) => {
+    if (openId === id && els.detail.open) showDetail(base, obj ? obj[id] || {} : undefined);
+  });
+}
+
+// more: 詳細ファイルの中身。null は読み込み中、undefined は読めなかった
+function showDetail(base, more) {
+  const t = { ...base, ...(more || {}) };
   const imgs = t.images?.length ? t.images : [null];
   const rows = [
     ['価格', `${fmtPrice(t.price)}（税込）`],
@@ -658,7 +709,7 @@ function openDetail(id) {
     ['状態', t.status],
     ['対象年齢', t.age],
     ['販売', t.isPremiumBandai ? 'プレミアムバンダイ' : '一般販売'],
-    ['カテゴリ', (t.categories || [t.category]).map((c) => CAT_LABEL[c] || c).join('・')],
+    ['カテゴリ', catsOf(t).map((c) => CAT_LABEL[c] || c).join('・')],
   ].filter(([, v]) => v);
 
   els.detailBody.innerHTML = `
@@ -686,6 +737,8 @@ function openDetail(id) {
       }
     </div>
     <dl class="spec">${rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>
+    ${more === null ? '<p class="loading">説明を読み込み中…</p>' : ''}
+    ${more === undefined ? '<p class="note">説明を読み込めませんでした（電波のよいところでもう一度開いてください）。</p>' : ''}
     ${t.description ? `<div class="desc">${esc(t.description).replace(/\n/g, '<br>')}</div>` : ''}
     ${
       t.contents?.length
@@ -696,11 +749,13 @@ function openDetail(id) {
     ${t.source === 'manual' ? '<p class="note manual">公式おもちゃサイトには載っていない商品です。ニュース記事などをもとに手で追加しました。</p>' : ''}
     <a class="official" href="${esc(t.url)}" target="_blank" rel="noopener">${t.url.includes('p-bandai.jp') ? 'プレミアムバンダイで見る ↗' : '公式ページで見る ↗'}</a>
   `;
+  if (els.detail.open) return; // 説明が届いて描き直したときは、開き直さない・スクロールも戻さない
   if (typeof els.detail.showModal === 'function') els.detail.showModal();
   else els.detail.setAttribute('open', '');
   els.detail.scrollTop = 0;
 }
 function closeDetail() {
+  openId = null;
   if (typeof els.detail.close === 'function') els.detail.close();
   else els.detail.removeAttribute('open');
 }
@@ -967,7 +1022,7 @@ function setupApp() {
 async function main() {
   try {
     const [toysRes, ridersRes, metaRes] = await Promise.all([
-      fetch('data/toys.json', { cache: 'no-cache' }),
+      fetch('data/list.json', { cache: 'no-cache' }),
       fetch('riders.json', { cache: 'no-cache' }),
       fetch('data/meta.json', { cache: 'no-cache' }).catch(() => null),
     ]);

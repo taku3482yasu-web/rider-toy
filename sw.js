@@ -31,7 +31,7 @@ self.addEventListener('install', (event) => {
       await cache.addAll(SHELL_FILES);
       // 商品データも最初に入れておく（初回からオフラインで見られるように）
       const data = await caches.open(DATA);
-      await data.addAll(['./data/toys.json', './data/meta.json']).catch(() => {});
+      await data.addAll(['./data/list.json', './data/meta.json']).catch(() => {});
       await self.skipWaiting();
     })()
   );
