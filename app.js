@@ -1209,6 +1209,112 @@ function checkFresh() {
   storageSet(SEEN_KEY, JSON.stringify(ids));
 }
 
+// ---------- 引き継ぎ（書き出し・読み込み・共有 URL） ----------
+// ほしいもの・持ってるは端末のブラウザ内（localStorage）にしかないので、機種変更などのときは
+// 設定画面の文字列をコピーして新しい端末で読み込む。共有 URL（?wish=id,id,…）でも渡せる
+const ID_RE = /^[\w-]{1,32}$/;
+const cleanIds = (arr) => [...new Set((arr || []).map(String).filter((id) => ID_RE.test(id)))];
+
+function exportText() {
+  return JSON.stringify({ app: 'rider-toy', v: 1, wish: [...wish], own: [...own] });
+}
+function wishShareUrl() {
+  return `${SITE_URL}?wish=${[...wish].map(encodeURIComponent).join(',')}`;
+}
+// 書き出した文字列・共有 URL・カンマ区切りの ID のどれでも読める
+function parseImport(text) {
+  const t = text.trim();
+  if (!t) return null;
+  try {
+    const o = JSON.parse(t);
+    if (o && typeof o === 'object' && (Array.isArray(o.wish) || Array.isArray(o.own))) return { wish: cleanIds(o.wish), own: cleanIds(o.own) };
+  } catch {}
+  const m = /[?&]wish=([^&#\s]*)/.exec(t);
+  const list = (m ? decodeURIComponent(m[1]) : t).split(/[\s,]+/);
+  const known = new Set(toys.map((x) => x.id));
+  const ids = cleanIds(list).filter((id) => known.has(id)); // ただの文字を ID と取り違えないように
+  return ids.length ? { wish: ids, own: [] } : null;
+}
+// 今ある分に足す（消さない）。足した件数を返す
+function mergeLists(data) {
+  const before = wish.size + own.size;
+  data.wish.forEach((id) => wish.add(id));
+  data.own.forEach((id) => own.add(id));
+  storageSet(WISH_KEY, JSON.stringify([...wish]));
+  storageSet(OWN_KEY, JSON.stringify([...own]));
+  return wish.size + own.size - before;
+}
+
+async function copyText(text, btn) {
+  const done = (msg) => {
+    const old = btn.textContent;
+    btn.textContent = msg;
+    setTimeout(() => (btn.textContent = old), 1800);
+  };
+  try {
+    await navigator.clipboard.writeText(text);
+    done('コピーしました');
+  } catch {
+    done('コピーできませんでした（長押しで選んでコピーしてください）');
+  }
+}
+
+function openSettings() {
+  const dlg = $('#settings');
+  $('#exportText').value = exportText();
+  $('#exportCount').textContent = `ほしいもの ${wish.size}件・持ってる ${own.size}件`;
+  $('#importText').value = '';
+  $('#importMsg').textContent = '';
+  $('#shareWishBtn').disabled = !wish.size;
+  if (typeof dlg.showModal === 'function') dlg.showModal();
+  else dlg.setAttribute('open', '');
+}
+
+function setupSettings() {
+  const dlg = $('#settings');
+  $('#settingsBtn').addEventListener('click', openSettings);
+  dlg.addEventListener('click', (e) => {
+    if (e.target === dlg || e.target.closest('[data-close-settings]')) dlg.close();
+  });
+  $('#copyExport').addEventListener('click', (e) => copyText($('#exportText').value, e.currentTarget));
+  $('#shareWishBtn').addEventListener('click', (e) => copyText(wishShareUrl(), e.currentTarget));
+  $('#importBtn').addEventListener('click', () => {
+    const data = parseImport($('#importText').value);
+    const msg = $('#importMsg');
+    if (!data) {
+      msg.textContent = '読み込めませんでした。書き出した文字列をそのまま貼り付けてください。';
+      return;
+    }
+    const added = mergeLists(data);
+    msg.textContent = `読み込みました（新しく ${added}件。もとからあった分はそのまま）`;
+    $('#exportText').value = exportText();
+    $('#exportCount').textContent = `ほしいもの ${wish.size}件・持ってる ${own.size}件`;
+    render();
+  });
+}
+
+// 共有 URL（?wish=…）で開いたとき: いきなり足さず、上部で確かめてから足す
+function checkSharedWish(param) {
+  if (!param) return;
+  const known = new Set(toys.map((t) => t.id));
+  const ids = cleanIds(param.split(',')).filter((id) => known.has(id));
+  const fresh = ids.filter((id) => !wish.has(id));
+  if (!ids.length) return;
+  const bar = $('#shareNotice');
+  $('#shareNoticeText').textContent = fresh.length
+    ? `共有されたほしいもの ${ids.length}件（うち新しく ${fresh.length}件）を、あなたのほしいものに追加しますか？`
+    : `共有されたほしいもの ${ids.length}件は、すべてあなたのほしいものに入っています。`;
+  $('#shareNoticeAdd').hidden = !fresh.length;
+  bar.hidden = false;
+  $('#shareNoticeAdd').onclick = () => {
+    mergeLists({ wish: fresh, own: [] });
+    bar.hidden = true;
+    state.view = 'wish';
+    update();
+  };
+  $('#shareNoticeClose').onclick = () => (bar.hidden = true);
+}
+
 // ---------- ほしいものの変化 ----------
 // 前に開いたとき以降の変化のうち、ほしいものの分があれば上部に出す（いちばん上・ほかのお知らせより優先）
 function checkWishChanges() {
@@ -1350,6 +1456,8 @@ async function main() {
     });
 
     setupUpdateBar();
+    setupSettings();
+    const sharedWish = new URLSearchParams(location.search).get('wish');
     els.list.closest('.results').classList.remove('is-loading');
     readQuery();
     loadWish();
@@ -1358,7 +1466,8 @@ async function main() {
     bindEvents();
     checkFresh();
     checkWishChanges();
-    update();
+    update(); // ?wish= は URL から消える（状態として持たない）
+    checkSharedWish(sharedWish);
   } catch (err) {
     console.error(err);
     els.updated.textContent = '';

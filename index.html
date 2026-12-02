@@ -27,6 +27,7 @@
         <span class="offline-badge" id="offlineBadge" hidden>オフライン（前回のデータ）</span>
         <p class="updated" id="updated">読み込み中…</p>
         <button type="button" class="install-btn" id="installBtn" hidden>アプリとして追加</button>
+        <button type="button" class="settings-btn" id="settingsBtn" aria-label="設定（引き継ぎ）" title="設定（引き継ぎ）">⚙ 設定</button>
       </div>
     </div>
   </header>
@@ -34,6 +35,12 @@
   <div class="notice update-bar" id="updateBar" role="status" hidden>
     <span class="notice-text">新しい情報があります</span>
     <button type="button" class="update-btn" id="updateBtn">更新</button>
+  </div>
+
+  <div class="notice share-notice" id="shareNotice" hidden>
+    <span class="notice-text" id="shareNoticeText"></span>
+    <button type="button" class="update-btn" id="shareNoticeAdd">追加する</button>
+    <button type="button" class="icon-btn" id="shareNoticeClose" aria-label="閉じる">×</button>
   </div>
 
   <div class="notice wish-notice" id="wishNotice" hidden>
@@ -166,6 +173,31 @@
         <li>右上の<strong>「追加」</strong>を押す</li>
       </ol>
       <p class="help-note">ホーム画面のアイコンから開くと、アプリのように全画面で使えます。電波がないときも前回のデータで見られます。</p>
+    </div>
+  </dialog>
+
+  <dialog id="settings" class="detail settings">
+    <div class="detail-inner">
+      <div class="detail-head">
+        <h2 class="detail-name">設定・引き継ぎ</h2>
+        <button type="button" class="icon-btn" data-close-settings aria-label="閉じる">×</button>
+      </div>
+      <p class="help-note">ほしいもの・持ってるは、この端末のブラウザの中だけに保存されています。機種変更やブラウザのデータ削除で消えるので、ときどき書き出して取っておいてください。</p>
+
+      <h3 class="sub">書き出し</h3>
+      <p class="help-note" id="exportCount"></p>
+      <textarea id="exportText" class="io-text" rows="3" readonly aria-label="書き出した文字列"></textarea>
+      <div class="detail-buttons"><button type="button" class="sub-btn" id="copyExport">文字列をコピー</button></div>
+
+      <h3 class="sub">読み込み</h3>
+      <p class="help-note">書き出した文字列（または共有 URL）を貼り付けて読み込みます。今ある分は消えずに足されます。</p>
+      <textarea id="importText" class="io-text" rows="3" aria-label="読み込む文字列"></textarea>
+      <div class="detail-buttons"><button type="button" class="sub-btn" id="importBtn">読み込む</button></div>
+      <p class="help-note" id="importMsg" role="status"></p>
+
+      <h3 class="sub">ほしいものを人に見せる</h3>
+      <p class="help-note">開くと、相手の端末でこのリストを追加できる URL です。</p>
+      <div class="detail-buttons"><button type="button" class="sub-btn" id="shareWishBtn">共有 URL をコピー</button></div>
     </div>
   </dialog>
 

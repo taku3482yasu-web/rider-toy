@@ -499,3 +499,15 @@ input:focus-visible, select:focus-visible, button:focus-visible {
 .own-detail { width: 32px; height: 32px; border-radius: 50%; font-size: 17px; }
 .own-detail[aria-pressed="false"] { border: 2px solid var(--line); }
 .static-group .group-title { display: flex; align-items: baseline; gap: 10px; padding-bottom: 6px; }
+
+/* ---------- 設定・引き継ぎ ---------- */
+.settings-btn {
+  padding: 4px 10px; border: 1px solid rgba(255, 255, 255, 0.35); border-radius: 999px;
+  background: transparent; color: inherit; font-size: 13px; cursor: pointer;
+}
+.settings { width: min(520px, calc(100vw - 24px)); }
+.io-text {
+  width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px;
+  background: var(--bg); font: 12px/1.5 ui-monospace, monospace; color: var(--ink); resize: vertical; word-break: break-all;
+}
+.share-notice { border-left-color: var(--pb); }
