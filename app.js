@@ -22,6 +22,7 @@ const OTHER_RIDER = '_other';
 const NEW_DAYS = 7;
 const SEEN_KEY = 'riderToy.seenIds';
 const WISH_KEY = 'riderToy.wish';
+const OWN_KEY = 'riderToy.own';
 const VIEWS = ['list', 'news', 'calendar', 'wish'];
 const CHANGES_SEEN_KEY = 'riderToy.changesSeen'; // お知らせをどこまで見たか（日付）
 const BADGE_DAYS = 14; // カードに「再販」「延期」などのバッジを出す日数
@@ -76,6 +77,7 @@ let riderInfo = new Map(); // code -> riders.json の要素
 let freshIds = new Set(); // 前回から増えた商品
 let showFreshOnly = false;
 let wish = new Set(); // ほしいものリスト（商品 ID）
+let own = new Set(); // 持ってる商品（商品 ID）
 const details = new Map(); // 作品キー -> Promise<{ id: 説明文・全画像など }>（詳細を開いたときに読む）
 let searchText = null; // id -> 説明文・セット内容（小文字）。検索欄に文字が入ったときだけ読む
 let searchLoading = null;
@@ -91,6 +93,7 @@ const state = {
   rel: '',
   shop: '',
   newOnly: false,
+  own: '', // '' すべて / 'no' 持ってない物だけ / 'yes' 持ってる物だけ
   sort: 'rider',
   order: 'desc', // desc: 新しい作品が上
   view: 'list',
@@ -186,6 +189,7 @@ function readQuery() {
   state.rel = ['pre', 'out'].includes(p.get('rel')) ? p.get('rel') : '';
   state.shop = ['general', 'pb'].includes(p.get('shop')) ? p.get('shop') : '';
   state.newOnly = p.get('new') === '1';
+  state.own = ['no', 'yes'].includes(p.get('own')) ? p.get('own') : '';
   state.sort = [...els.sort.options].some((o) => o.value === p.get('sort')) ? p.get('sort') : 'rider';
   state.order = p.get('order') === 'asc' ? 'asc' : 'desc';
   state.view = VIEWS.includes(p.get('view')) ? p.get('view') : 'list';
@@ -201,6 +205,7 @@ function writeQuery() {
   if (state.rel) p.set('rel', state.rel);
   if (state.shop) p.set('shop', state.shop);
   if (state.newOnly) p.set('new', '1');
+  if (state.own) p.set('own', state.own);
   if (state.sort !== 'rider') p.set('sort', state.sort);
   if (state.order !== 'desc') p.set('order', state.order);
   if (state.view !== 'list') p.set('view', state.view);
@@ -250,6 +255,8 @@ function filtered() {
     if (state.shop === 'pb' && !t.isPremiumBandai) return false;
     if (state.shop === 'general' && t.isPremiumBandai) return false;
     if (state.newOnly && !isNew(t)) return false;
+    if (state.own === 'no' && own.has(t.id)) return false;
+    if (state.own === 'yes' && !own.has(t.id)) return false;
     if (words.length) {
       const hay = `${t.name} ${searchText?.[t.id] || ''}`.toLowerCase();
       if (!words.every((w) => hay.includes(w))) return false;
@@ -304,6 +311,23 @@ function loadWish() {
 function toggleWish(id) {
   wish.has(id) ? wish.delete(id) : wish.add(id);
   storageSet(WISH_KEY, JSON.stringify([...wish]));
+}
+function loadOwn() {
+  try {
+    const arr = JSON.parse(storageGet(OWN_KEY) || '[]');
+    own = new Set(Array.isArray(arr) ? arr.map(String) : []);
+  } catch {
+    own = new Set();
+  }
+}
+function toggleOwn(id) {
+  own.has(id) ? own.delete(id) : own.add(id);
+  storageSet(OWN_KEY, JSON.stringify([...own]));
+}
+function ownBtn(t, extraClass = '') {
+  const on = own.has(t.id);
+  const label = on ? '持ってるを外す' : '持ってる';
+  return `<button type="button" class="own ${extraClass}" data-own="${esc(t.id)}" aria-pressed="${on}" aria-label="${label}" title="${label}">✓</button>`;
 }
 function favBtn(t, extraClass = '') {
   const on = wish.has(t.id);
@@ -364,6 +388,7 @@ function cardHtml(t) {
           ${changeBadge(t)}
         </div>
         ${favBtn(t, 'fav-card')}
+        ${ownBtn(t, 'own-card')}
       </div>
       <div class="card-body">
         <p class="card-name">${esc(t.name)}</p>
@@ -603,16 +628,26 @@ function renderWish(items) {
     .filter((t) => !isReleased(t) || isOpenPreorder(t) || t.status === '予約受付中')
     .sort((a, b) => (keyDate(a) || '9999').localeCompare(keyDate(b) || '9999'));
   const done = mine.filter((t) => !upcoming.includes(t)).sort(compare('dateDesc'));
-  const total = mine.reduce((s, t) => s + (t.price || 0), 0);
+  // 予算の目安: 持ってる物（もう買った物）は除く
+  const toBuy = mine.filter((t) => !own.has(t.id));
+  const total = toBuy.reduce((s, t) => s + (t.price || 0), 0);
+  const ym = TODAY.slice(0, 7);
+  const thisMonth = toBuy.filter((t) => (t.releaseDate || t.releaseMonth || '').slice(0, 7) === ym);
+  const monthTotal = thisMonth.reduce((s, t) => s + (t.price || 0), 0);
+  const unknown = toBuy.filter((t) => t.price == null).length;
   const section = (title, list) =>
     list.length
-      ? `<section class="group"><h2 class="group-title">${title}<span class="group-count">${list.length}件</span></h2><div class="grid">${list.map(cardHtml).join('')}</div></section>`
+      ? `<section class="group static-group"><h2 class="group-title">${title}<span class="group-count">${list.length}件</span></h2><div class="grid">${list.map(cardHtml).join('')}</div></section>`
       : '';
   const icsCount = mine.reduce((n, t) => n + icsEvents(t).length, 0);
   return `
-    <p class="wish-sum">合計 ${mine.length}件 ・ ${total.toLocaleString('ja-JP')}円（税込）</p>
+    <div class="wish-sum">
+      <p><span class="sum-label">合計</span><strong>${total.toLocaleString('ja-JP')}円</strong><small>${toBuy.length}件${unknown ? `（うち価格未定 ${unknown}件）` : ''}</small></p>
+      <p><span class="sum-label">今月発売分</span><strong>${monthTotal.toLocaleString('ja-JP')}円</strong><small>${thisMonth.length}件</small></p>
+      ${mine.length > toBuy.length ? `<p class="sum-note">持ってる ${mine.length - toBuy.length}件は合計に入れていません（税込）</p>` : '<p class="sum-note">税込</p>'}
+    </div>
     <div class="wish-tools">
-      ${icsCount ? `<button type="button" class="sub-btn" data-ics-wish>📅 発売日・予約締切をまとめてカレンダーに追加（${icsCount}件）</button>` : ''}
+      ${icsCount ? `<button type="button" class="sub-btn" data-ics-wish>📅 発売日・締切をまとめてカレンダーに追加（${icsCount}件）</button>` : ''}
     </div>
     ${section('これから発売・予約受付中', upcoming)}
     ${section('発売済み', done)}`;
@@ -800,6 +835,7 @@ function showDetail(base, more) {
       <p class="detail-rider">${esc(riderLabel(riderKey(t), t.riderName))}</p>
       <div class="detail-actions">
         ${favBtn(t, 'fav-detail')}
+        ${ownBtn(t, 'own-detail')}
         <button type="button" class="icon-btn detail-close" data-close aria-label="閉じる">×</button>
       </div>
     </div>
@@ -941,6 +977,17 @@ function update() {
   if (top < 0) window.scrollBy(0, top - 8);
 }
 
+function syncOwn(id) {
+  const on = own.has(id);
+  const label = on ? '持ってるを外す' : '持ってる';
+  document.querySelectorAll(`[data-own="${CSS.escape(id)}"]`).forEach((b) => {
+    b.setAttribute('aria-pressed', String(on));
+    b.title = label;
+    b.setAttribute('aria-label', label);
+  });
+  if (state.view === 'wish') render();
+}
+
 // ♡ を押したとき: 一覧を作り直さず（スクロール位置や読み込んだ分を保ったまま）ボタンだけ切り替える
 function syncFav(id) {
   const on = wish.has(id);
@@ -1016,7 +1063,7 @@ function bindEvents() {
     update();
   });
   $('#resetBtn').addEventListener('click', () => {
-    Object.assign(state, { q: '', riders: new Set(), cats: new Set(), min: '', max: '', rel: '', shop: '', newOnly: false });
+    Object.assign(state, { q: '', riders: new Set(), cats: new Set(), min: '', max: '', rel: '', shop: '', newOnly: false, own: '' });
     showFreshOnly = false;
     update();
   });
@@ -1028,6 +1075,13 @@ function bindEvents() {
 
   // カード・締切リスト・カレンダーの行: ♡ ならほしいもの切り替え、それ以外は詳細を開く
   const onItemClick = (e) => {
+    const ownB = e.target.closest('[data-own]');
+    if (ownB) {
+      e.stopPropagation();
+      toggleOwn(ownB.dataset.own);
+      syncOwn(ownB.dataset.own);
+      return;
+    }
     const fav = e.target.closest('[data-fav]');
     if (fav) {
       e.stopPropagation();
@@ -1098,6 +1152,11 @@ function bindEvents() {
     if (fav) {
       toggleWish(fav.dataset.fav);
       syncFav(fav.dataset.fav);
+    }
+    const ownB = e.target.closest('[data-own]');
+    if (ownB) {
+      toggleOwn(ownB.dataset.own);
+      syncOwn(ownB.dataset.own);
     }
     const ics = e.target.closest('[data-ics]');
     if (ics) {
@@ -1294,6 +1353,7 @@ async function main() {
     els.list.closest('.results').classList.remove('is-loading');
     readQuery();
     loadWish();
+    loadOwn();
     buildChips();
     bindEvents();
     checkFresh();
