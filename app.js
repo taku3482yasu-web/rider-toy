@@ -104,6 +104,23 @@ function imgSrc(u) {
   if (!u) return PLACEHOLDER;
   return /%[0-9A-Fa-f]{2}/.test(u) ? u : encodeURI(u);
 }
+// 一覧用の小さい画像（200×200・約13KB）。公式の画像は 1 枚 50〜700KB あるので、カードではこちらを使う。
+// プレバンの画像サーバーは /model/xl|b|m|s/ でサイズ違いを持っている。公式サイト側の画像の商品も、
+// プレバン商品番号があれば同じサーバーの m を使う（読めなければ data-full の元画像に切り替える）
+const PB_IMG = 'https://bandai-a.akamaihd.net/bc/img/model/';
+function thumbSrc(t) {
+  const u = t.images?.[0];
+  if (!u) return PLACEHOLDER;
+  const m = /^https:\/\/bandai-a\.akamaihd\.net\/bc\/img\/model\/(?:xl|b|m)\/(.+)$/.exec(u);
+  if (m) return `${PB_IMG}m/${m[1]}`;
+  const no = /^\d{10}$/.test(t.pbItem || '') ? t.pbItem : (/\/(\d{10})_\d+\.jpg$/.exec(u) || [])[1];
+  return no ? `${PB_IMG}m/${no}_1.jpg` : imgSrc(u);
+}
+function thumbImg(t, size, attrs = 'loading="lazy"') {
+  const src = thumbSrc(t);
+  const full = imgSrc(t.images?.[0]);
+  return `<img src="${esc(src)}"${src !== full ? ` data-full="${esc(full)}"` : ''} alt="" width="${size}" height="${size}" ${attrs} decoding="async">`;
+}
 function isNew(t) {
   return !!t.firstSeen && t.firstSeen > NEW_SINCE;
 }
@@ -303,7 +320,7 @@ function cardHtml(t) {
   return `
     <article class="card" data-id="${esc(t.id)}" tabindex="0" role="button" aria-label="${esc(t.name)}の詳細">
       <div class="thumb">
-        <img src="${esc(imgSrc(t.images?.[0]))}" alt="" width="200" height="200" ${cardIndex++ < EAGER_IMAGES ? 'fetchpriority="high"' : 'loading="lazy"'} decoding="async">
+        ${thumbImg(t, 200, cardIndex++ < EAGER_IMAGES ? 'fetchpriority="high"' : 'loading="lazy"')}
         <div class="badges">
           ${isNew(t) ? '<span class="badge badge-new">NEW</span>' : ''}
           ${t.isPremiumBandai ? '<span class="badge badge-pb">プレバン</span>' : ''}
@@ -340,7 +357,7 @@ function renderDeadline(items) {
           const left = n <= 0 ? '今日まで' : `あと${n}日`;
           return `
           <article class="dl-item ${n <= 3 ? 'urgent' : ''}" data-id="${esc(t.id)}" tabindex="0" role="button" aria-label="${esc(t.name)}の詳細">
-            <img src="${esc(imgSrc(t.images?.[0]))}" alt="" width="64" height="64" loading="lazy" decoding="async">
+            ${thumbImg(t, 64)}
             <div class="dl-body">
               <p class="dl-left">${left}</p>
               <p class="dl-name">${esc(t.name)}</p>
@@ -537,7 +554,7 @@ function renderCalendar(items) {
           .map(
             ({ kind, t }) => `
           <li class="ev" data-id="${esc(t.id)}" tabindex="0" role="button" aria-label="${esc(t.name)}の詳細">
-            <img src="${esc(imgSrc(t.images?.[0]))}" alt="" width="44" height="44" loading="lazy" decoding="async">
+            ${thumbImg(t, 44)}
             <span class="ev-kind ${KIND[kind][1]}">${KIND[kind][0]}</span>
             <span class="ev-name">${esc(t.name)}<small>${esc(riderLabel(riderKey(t), t.riderName))} ・ ${esc(fmtPrice(t.price))}</small></span>
             ${favBtn(t, 'fav-mini')}
@@ -662,7 +679,7 @@ function openDetail(id) {
           ? `<div class="gallery-thumbs">${imgs
               .map(
                 (u, i) =>
-                  `<button type="button" class="gthumb" data-src="${esc(imgSrc(u))}" aria-label="画像${i + 1}" aria-pressed="${i === 0}"><img src="${esc(imgSrc(u))}" alt="" loading="lazy"></button>`
+                  `<button type="button" class="gthumb" data-src="${esc(imgSrc(u))}" aria-label="画像${i + 1}" aria-pressed="${i === 0}"><img src="${esc(imgSrc(u).replace(/(akamaihd\.net\/bc\/img\/model\/)(?:xl|b)\//, '$1m/'))}" alt="" width="64" height="64" loading="lazy"></button>`
               )
               .join('')}</div>`
           : ''
@@ -836,7 +853,12 @@ function bindEvents() {
     'error',
     (e) => {
       const img = e.target;
-      if (img instanceof HTMLImageElement && img.src !== PLACEHOLDER) img.src = PLACEHOLDER;
+      if (!(img instanceof HTMLImageElement)) return;
+      // 小さい画像がなければ元の画像、それもだめならプレースホルダー
+      if (img.dataset.full) {
+        img.src = img.dataset.full;
+        delete img.dataset.full;
+      } else if (img.src !== PLACEHOLDER) img.src = PLACEHOLDER;
     },
     true
   );
