@@ -56,6 +56,12 @@
     <button type="button" class="icon-btn" id="wishNoticeClose" aria-label="閉じる">×</button>
   </div>
 
+  <div class="notice backup-notice" id="backupNotice" hidden>
+    <span class="notice-text" id="backupNoticeText"></span>
+    <button type="button" class="link-btn" id="backupNoticeShow">書き出す</button>
+    <button type="button" class="icon-btn" id="backupNoticeClose" aria-label="閉じる">×</button>
+  </div>
+
   <div class="notice" id="notice" hidden>
     <span id="noticeText"></span>
     <button type="button" class="link-btn" id="noticeShow">見る</button>
@@ -195,12 +201,19 @@
       <h3 class="sub">書き出し</h3>
       <p class="help-note" id="exportCount"></p>
       <textarea id="exportText" class="io-text" rows="3" readonly aria-label="書き出した文字列"></textarea>
-      <div class="detail-buttons"><button type="button" class="sub-btn" id="copyExport">文字列をコピー</button></div>
+      <div class="detail-buttons">
+        <button type="button" class="sub-btn" id="copyExport">文字列をコピー</button>
+        <button type="button" class="sub-btn" id="saveExport">⬇ ファイルに保存（.json）</button>
+      </div>
+      <p class="help-note" id="lastBackup"></p>
 
       <h3 class="sub">読み込み</h3>
       <p class="help-note">書き出した文字列（または共有 URL）を貼り付けて読み込みます。今ある分は消えずに足されます。</p>
       <textarea id="importText" class="io-text" rows="3" aria-label="読み込む文字列"></textarea>
-      <div class="detail-buttons"><button type="button" class="sub-btn" id="importBtn">読み込む</button></div>
+      <div class="detail-buttons">
+        <button type="button" class="sub-btn" id="importBtn">読み込む</button>
+        <label class="sub-btn file-btn">📂 ファイルから読み込む<input type="file" id="importFile" accept=".json,application/json,text/plain" hidden></label>
+      </div>
       <p class="help-note" id="importMsg" role="status"></p>
 
       <h3 class="sub">ほしいものを人に見せる</h3>

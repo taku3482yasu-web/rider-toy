@@ -719,3 +719,9 @@ input:focus-visible, select:focus-visible, button:focus-visible {
   background: #2b8a5e; color: #fff; font-size: 11px; font-weight: 800; line-height: 18px; text-align: center;
 }
 .colcard-foot { margin: 4px 0 0; font-size: 10px; text-align: right; opacity: 0.7; }
+
+/* ---------- 書き出し（ファイル）・思い出させ ---------- */
+.file-btn { display: inline-flex; align-items: center; cursor: pointer; }
+.file-btn:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.backup-notice { border-left-color: #1c7ed6; }
+.backup-notice .notice-text::before { content: "💾 "; }

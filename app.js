@@ -1850,6 +1850,11 @@ function bindEvents() {
   });
 
   $('#noticeClose').addEventListener('click', () => (els.notice.hidden = true));
+  $('#backupNoticeClose').addEventListener('click', () => ($('#backupNotice').hidden = true));
+  $('#backupNoticeShow').addEventListener('click', () => {
+    $('#backupNotice').hidden = true;
+    openSettings();
+  });
   $('#wishNoticeClose').addEventListener('click', () => ($('#wishNotice').hidden = true));
   $('#wishNoticeShow').addEventListener('click', () => {
     $('#wishNotice').hidden = true;
@@ -1895,7 +1900,8 @@ const ID_RE = /^[\w-]{1,32}$/;
 const cleanIds = (arr) => [...new Set((arr || []).map(String).filter((id) => ID_RE.test(id)))];
 
 function exportText() {
-  return JSON.stringify({ app: 'rider-toy', v: 2, wish: [...wish], own: [...own], buys: Object.fromEntries(buys) });
+  const budget = loadBudget();
+  return JSON.stringify({ app: 'rider-toy', v: 3, wish: [...wish], own: [...own], buys: Object.fromEntries(buys), ...(budget ? { budget } : {}) });
 }
 function wishShareUrl() {
   return `${SITE_URL}?wish=${[...wish].map(encodeURIComponent).join(',')}`;
@@ -1909,7 +1915,8 @@ function parseImport(text) {
     if (o && typeof o === 'object' && (Array.isArray(o.wish) || Array.isArray(o.own))) {
       const b = o.buys && typeof o.buys === 'object' ? o.buys : {};
       const ownIds = cleanIds(o.own);
-      return { wish: cleanIds(o.wish), own: ownIds, buys: Object.fromEntries(ownIds.filter((id) => b[id]).map((id) => [id, cleanBuy(b[id])])) };
+      const budget = Number.isFinite(Number(o.budget)) && Number(o.budget) > 0 ? Math.round(Number(o.budget)) : null;
+      return { wish: cleanIds(o.wish), own: ownIds, buys: Object.fromEntries(ownIds.filter((id) => b[id]).map((id) => [id, cleanBuy(b[id])])), budget };
     }
   } catch {}
   const m = /[?&]wish=([^&#\s]*)/.exec(t);
@@ -1925,6 +1932,7 @@ function mergeLists(data) {
   data.own.forEach((id) => own.add(id));
   // 買った記録は、こちらにまだない分だけ足す（今ある記録は上書きしない）
   for (const [id, b] of Object.entries(data.buys || {})) if (!buys.has(id)) buys.set(id, b);
+  if (data.budget && !loadBudget()) storageSet(BUDGET_KEY, String(data.budget));
   storageSet(WISH_KEY, JSON.stringify([...wish]));
   storageSet(OWN_KEY, JSON.stringify([...own]));
   saveBuys();
@@ -1945,6 +1953,34 @@ async function copyText(text, btn) {
   }
 }
 
+// ---------- 書き出しの思い出させ ----------
+// 最後に書き出してから BACKUP_DAYS 日たったら、開いたときに 1 回だけお知らせ（出したら次も BACKUP_DAYS 日あける）
+const BACKUP_KEY = 'riderToy.lastBackup';
+const BACKUP_NAG_KEY = 'riderToy.backupNag';
+const BACKUP_DAYS = 30;
+const BACKUP_MIN = 5; // ほしいもの＋持ってるがこれより少ないうちは出さない
+function markBackup() {
+  storageSet(BACKUP_KEY, TODAY);
+  showLastBackup();
+  $('#backupNotice').hidden = true;
+}
+function showLastBackup() {
+  const d = storageGet(BACKUP_KEY);
+  $('#lastBackup').textContent = DATE_RE.test(d || '') ? `最後に書き出した日: ${fmtDate(d)}` : 'まだ書き出していません。';
+}
+function checkBackup() {
+  if (wish.size + own.size < BACKUP_MIN) return;
+  const last = storageGet(BACKUP_KEY);
+  const nag = storageGet(BACKUP_NAG_KEY);
+  const old = (d) => !DATE_RE.test(d || '') || -daysUntil(d) >= BACKUP_DAYS;
+  if (!old(last) || !old(nag)) return;
+  storageSet(BACKUP_NAG_KEY, TODAY);
+  $('#backupNoticeText').textContent = DATE_RE.test(last || '')
+    ? `最後の書き出しから ${-daysUntil(last)}日たちました。ほしいもの・持ってるを書き出しておきませんか？`
+    : `ほしいもの・持ってる（${wish.size + own.size}件）は、この端末だけに保存されています。書き出しておくと安心です。`;
+  $('#backupNotice').hidden = false;
+}
+
 function openSettings() {
   const dlg = $('#settings');
   $('#exportText').value = exportText();
@@ -1952,6 +1988,7 @@ function openSettings() {
   $('#importText').value = '';
   $('#importMsg').textContent = '';
   $('#shareWishBtn').disabled = !wish.size;
+  showLastBackup();
   if (typeof dlg.showModal === 'function') dlg.showModal();
   else dlg.setAttribute('open', '');
 }
@@ -1962,7 +1999,32 @@ function setupSettings() {
   dlg.addEventListener('click', (e) => {
     if (e.target === dlg || e.target.closest('[data-close-settings]')) dlg.close();
   });
-  $('#copyExport').addEventListener('click', (e) => copyText($('#exportText').value, e.currentTarget));
+  $('#copyExport').addEventListener('click', (e) => {
+    copyText($('#exportText').value, e.currentTarget);
+    markBackup();
+  });
+  $('#saveExport').addEventListener('click', () => {
+    const blob = new Blob([JSON.stringify(JSON.parse(exportText()), null, 1)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `rider-toy-backup-${TODAY.replace(/-/g, '')}.json`;
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    markBackup();
+  });
+  $('#importFile').addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (file.size > 2_000_000) {
+      $('#importMsg').textContent = 'ファイルが大きすぎます。書き出したファイルを選んでください。';
+      return;
+    }
+    $('#importText').value = await file.text();
+    $('#importBtn').click();
+  });
   $('#shareWishBtn').addEventListener('click', (e) => copyText(wishShareUrl(), e.currentTarget));
   $('#importBtn').addEventListener('click', () => {
     const data = parseImport($('#importText').value);
@@ -2200,6 +2262,7 @@ async function main() {
     checkFresh();
     checkWishChanges();
     checkDeadlineSoon();
+    checkBackup();
     update(); // ?wish= は URL から消える（状態として持たない）
     checkSharedWish(sharedWish);
     checkSharedCol(startParams);
