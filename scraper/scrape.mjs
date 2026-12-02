@@ -240,6 +240,16 @@ function parseDetail(html) {
     if (label) spec[label] = value;
   });
 
+  const detailHead = () => ({
+    name: $d.find('.item_title').text().trim() || null,
+    price: toPrice(spec['価格']),
+    releaseDate: toIsoDate(spec['発売日']),
+    preorderStart: toIsoDate(spec['予約開始']),
+    preorderEnd: toIsoDate(spec['予約終了']),
+    age: spec['対象年齢'] || null,
+    images,
+  });
+
   // 説明文: <br> を改行にしてテキスト化（HTML ソース側の改行は捨てる。残すと 1 行ごとに空行ができる）
   const descHtml = ($d.find('.description').first().html() || '')
     .replace(/\r?\n/g, '')
@@ -252,6 +262,13 @@ function parseDetail(html) {
     .join('\n')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
+
+  // 新しい書き方のページ（2026 年後半〜）は .description が空で、本文が .free_space に
+  // 「■商品説明」「■セット内容」… の見出しつき段落で入っている
+  if (!descText) {
+    const free = parseFreeSpace($d.find('.free_space').first().html() || '');
+    if (free.description || free.contents.length) return { ...detailHead(), ...free };
+  }
 
   // ［セット内容］ の段落を取り出す（空行まで）
   const contents = [];
@@ -267,17 +284,51 @@ function parseDetail(html) {
       .trim();
   }
 
-  return {
-    name: $d.find('.item_title').text().trim() || null,
-    price: toPrice(spec['価格']),
-    releaseDate: toIsoDate(spec['発売日']),
-    preorderStart: toIsoDate(spec['予約開始']),
-    preorderEnd: toIsoDate(spec['予約終了']),
-    age: spec['対象年齢'] || null,
-    description,
-    contents,
-    images,
-  };
+  return { ...detailHead(), description, contents };
+}
+
+// .free_space（段落ごとの <p>）を「■見出し」で区切って、商品説明とセット内容を取り出す。
+// 「■備考」（注意書き）や「プレミアムバンダイの商品ページで…」の案内は捨てる
+const FREE_KEEP = ['商品説明', '商品サイズ', '電池'];
+const FREE_HEADINGS = /^(商品説明|セット内容|商品サイズ|サイズ|対象年齢|使用電池|電池|備考|素材|材質|仕様|価格|発売|販売|お届け|注意)/;
+function parseFreeSpace(html) {
+  // 見出しは太字（<b><strong>商品説明</strong></b>）。「■」が付くページと付かないページがあるので、
+  // 短い太字は「■見出し」の行にそろえる
+  // （古いページは <strong> だけ・<div> 区切りのこともある）
+  const marked = html
+    .replace(/\r?\n/g, '')
+    .replace(/<b(\s[^>]*)?>/gi, '<strong>')
+    .replace(/<\/b>/gi, '</strong>')
+    .replace(/(?:<strong[^>]*>\s*)+■?\s*([^<]{1,20}?)\s*(?:<\/strong>\s*)+/gi, '\n■$1\n')
+    .replace(/<br\s*\/?>|<\/p>|<\/div>|<div[^>]*>/gi, '\n');
+  const text = cheerio
+    .load(`<div>${marked}</div>`)('div')
+    .text()
+    .split('\n')
+    .map((l) => l.replace(/ /g, ' ').trim())
+    .filter(Boolean);
+  const sections = [{ title: '_lead', lines: [] }]; // 最初の見出しより前のひとこと（「…が登場！」など）
+  for (const line of text) {
+    const m = /^■\s*(.+?)\s*$/.exec(line);
+    // 見出しとして扱うのは決まった名前だけ（本文中の強調の太字は本文のまま）
+    if (m && FREE_HEADINGS.test(m[1])) sections.push({ title: m[1], lines: [] });
+    else if (m && sections.length) sections.at(-1).lines.push(m[1]);
+    else if (sections.length) sections.at(-1).lines.push(line);
+  }
+  const contents = [];
+  const desc = [];
+  for (const sec of sections) {
+    if (/セット内容/.test(sec.title)) {
+      for (const l of sec.lines) {
+        const t = l.replace(/^[・･-]\s*/, '').trim();
+        if (t) contents.push(t);
+      }
+    } else if (sec.title === '_lead' || FREE_KEEP.some((k) => sec.title.includes(k))) {
+      const body = sec.lines.filter((l) => !/^▼+$/.test(l) && !/商品ページでさらに詳しい情報/.test(l)).join('\n');
+      if (body) desc.push(sec.title === '商品説明' || sec.title === '_lead' ? body : `［${sec.title}］\n${body}`);
+    }
+  }
+  return { description: desc.join('\n\n'), contents };
 }
 
 // ---------- 組み立て ----------
@@ -308,6 +359,9 @@ function pickCategory(tags, name) {
   const primary = CATEGORY_PRIORITY.find((c) => cats.includes(c)) ?? 'other';
   return { category: primary, categories: cats, categoryGuessed: false };
 }
+
+// 詳細ページの読み方を変えたら上げる。古い読み方で説明が取れなかった商品は取り直す
+const DETAIL_PARSER = 4;
 
 const WATCHED = ['name', 'price', 'releaseDate', 'preorderStart', 'preorderEnd', 'status', 'isPremiumBandai', 'rider', 'category'];
 
@@ -460,9 +514,10 @@ async function main() {
   const manualIds = new Set(extra.add.map((a) => a.id));
   for (const [id, t] of result) if (t.source === 'manual' && !manualIds.has(id)) result.delete(id);
 
-  // 3) 詳細を取っていない商品だけ詳細ページを取得（新しい ID から）
+  // 3) 詳細を取っていない商品だけ詳細ページを取得（新しい ID から）。
+  //    前の読み方で説明が空だった商品（新しい書き方のページ）も一度だけ取り直す
   const needDetail = [...result.values()]
-    .filter((t) => t.hasDetailPage && !t.detailFetchedAt)
+    .filter((t) => t.hasDetailPage && (!t.detailFetchedAt || (!t.description && (t.detailParser || 1) < DETAIL_PARSER)))
     .sort((a, b) => Number(b.id) - Number(a.id))
     .slice(0, opts.maxDetails);
   console.log(`詳細ページ取得: ${needDetail.length}件`);
@@ -482,7 +537,10 @@ async function main() {
         contents: d.contents,
         images: d.images.length ? d.images : t.images,
         detailFetchedAt: today,
+        detailParser: DETAIL_PARSER,
       });
+      // 公式ページの画像が間違っている商品などは extra.json の上書きを優先
+      if (extra.override[t.id]) Object.assign(t, extra.override[t.id]);
     } catch (err) {
       if (err instanceof HttpError && err.status === 404) {
         console.warn(`  詳細ページなし(404) ${t.id}: 一覧の情報だけ使います`);
@@ -535,7 +593,7 @@ async function main() {
   console.log(`== 完了: 全${toys.length}件（新着${newIds.length}件）==`);
 }
 
-export { parseList, parseDetail, pickCategory };
+export { parseList, parseDetail, parseFreeSpace, pickCategory };
 
 // テストから import されたときは取得処理を動かさない
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

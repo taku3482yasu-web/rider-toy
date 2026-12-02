@@ -98,6 +98,46 @@
    "url": "https://p-bandai.jp/item/item-1000212298/",
    "note": "『仮面ライダーアウトサイダーズ』の商品。2024年12月発送。",
    "addedAt": "2026-12-01"
+  },
+  {
+   "id": "pb1000249986",
+   "name": "PREMIUM DX ライドケミートレカ レジェンドライダーセット",
+   "rider": "gotchard",
+   "riders": [
+    "gotchard",
+    "gavv",
+    "zeztz"
+   ],
+   "category": "linkitem",
+   "categories": [
+    "linkitem"
+   ],
+   "price": 7700,
+   "releaseDate": null,
+   "releaseMonth": "2026-11",
+   "preorderStart": "2026-05-13",
+   "preorderEnd": "2026-09-13",
+   "status": "予約終了",
+   "isPremiumBandai": true,
+   "age": "15才以上",
+   "description": "本商品は、全45枚のカードを収録したセットです。\n収録されているカードは、劇中デザインをイメージしたプラスチックカード(プラスチック製)仕様で構成されています。\nこれまでラインナップされたレジェンドライダーケミーカードに加えて、仮面ライダーガッチャード、仮面ライダーガヴ、仮面ライダーゼッツの新規デザインカード3種を収録しております。これらの新規カード3種は、プラスチックカードに加えて、これまでに一般発売されたレジェンドライダーケミーカードと同様のレジェンドライダーレア仕様の紙カードも付属する構成となっています。\nさらにガヴとゼッツの2種は新規のバーコードを採用し、別売りのPREMIUM DX メモリアルガッチャードライバーと連動して新規の変身音声遊びを楽しむことができます。",
+   "contents": [
+    "ライドケミートレカ（プラスチック製）…42種各1枚",
+    "ライドケミートレカ（紙製）…3種各1枚"
+   ],
+   "images": [
+    "https://bandai-a.akamaihd.net/bc/img/model/b/1000249986_1.jpg",
+    "https://bandai-a.akamaihd.net/bc/img/model/b/1000249986_2.jpg",
+    "https://bandai-a.akamaihd.net/bc/img/model/b/1000249986_3.jpg",
+    "https://bandai-a.akamaihd.net/bc/img/model/b/1000249986_4.jpg",
+    "https://bandai-a.akamaihd.net/bc/img/model/b/1000249986_5.jpg",
+    "https://bandai-a.akamaihd.net/bc/img/model/b/1000249986_6.jpg",
+    "https://bandai-a.akamaihd.net/bc/img/model/b/1000249986_7.jpg",
+    "https://bandai-a.akamaihd.net/bc/img/model/b/1000249986_8.jpg"
+   ],
+   "url": "https://p-bandai.jp/item/item-1000249986/",
+   "note": "2026年11月発送予定。ニュース記事（電撃ホビーウェブ・バンダイスピリッツのプレスリリース）をもとに追加。",
+   "addedAt": "2026-12-02"
   }
  ],
  "override": {
@@ -146,6 +186,17 @@
    "riders": [
     "outsiders",
     "geats"
+   ]
+  },
+  "21219": {
+   "images": [
+    "https://bandai-a.akamaihd.net/bc/img/model/b/1000257325_1.jpg",
+    "https://bandai-a.akamaihd.net/bc/img/model/b/1000257325_2.jpg",
+    "https://bandai-a.akamaihd.net/bc/img/model/b/1000257325_3.jpg",
+    "https://bandai-a.akamaihd.net/bc/img/model/b/1000257325_4.jpg",
+    "https://bandai-a.akamaihd.net/bc/img/model/b/1000257325_5.jpg",
+    "https://bandai-a.akamaihd.net/bc/img/model/b/1000257325_6.jpg",
+    "https://bandai-a.akamaihd.net/bc/img/model/b/1000257325_7.jpg"
    ]
   },
   "pb1000173225": {

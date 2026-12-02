@@ -44,3 +44,14 @@ assert.equal(detailKey(toy), 'zeztz');
 assert.equal(detailKey({ rider: null }), '_other');
 assert.equal(detailKey({ rider: '../x' }), '_other');
 console.log('changes / build テスト OK');
+
+// 詳細ページの本文（.free_space）の 3 つの書き方
+const { parseFreeSpace } = await import('./scrape.mjs');
+const a = parseFreeSpace('<p><b><strong>■商品説明</strong></b><br><span>説明A</span></p><p><b><strong>■セット内容</strong></b><br><span>カード…48種各1枚</span></p><p><b><strong>■備考</strong></b><br>注意書き</p>');
+assert.deepEqual(a, { description: '説明A', contents: ['カード…48種各1枚'] });
+const b = parseFreeSpace('<p><b><strong>商品説明</strong></b></p><p>説明B<b><strong>強調</strong></b>続き</p><p><br><b><strong>セット内容</strong></b></p><p>ベルト…1</p><p>眼魂…1</p><p><b><strong>電池</strong></b><br><span>単4×3</span><br><br><b><strong>備考</strong></b><br>注意</p>');
+assert.equal(b.description, '説明B\n強調\n続き\n\n［電池］\n単4×3', '強調の太字は本文のまま・備考は捨てる');
+assert.deepEqual(b.contents, ['ベルト…1', '眼魂…1']);
+const c = parseFreeSpace('<div><span>登場！</span><br></div><br><strong>商品説明</strong><br><div><div>説明C</div></div><strong>セット内容</strong><br><div>カード…111種各1枚</div>');
+assert.deepEqual(c, { description: '登場！\n\n説明C', contents: ['カード…111種各1枚'] });
+console.log('free_space テスト OK');
