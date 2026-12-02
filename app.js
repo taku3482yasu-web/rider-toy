@@ -608,8 +608,12 @@ function renderWish(items) {
     list.length
       ? `<section class="group"><h2 class="group-title">${title}<span class="group-count">${list.length}件</span></h2><div class="grid">${list.map(cardHtml).join('')}</div></section>`
       : '';
+  const icsCount = mine.reduce((n, t) => n + icsEvents(t).length, 0);
   return `
     <p class="wish-sum">合計 ${mine.length}件 ・ ${total.toLocaleString('ja-JP')}円（税込）</p>
+    <div class="wish-tools">
+      ${icsCount ? `<button type="button" class="sub-btn" data-ics-wish>📅 発売日・予約締切をまとめてカレンダーに追加（${icsCount}件）</button>` : ''}
+    </div>
     ${section('これから発売・予約受付中', upcoming)}
     ${section('発売済み', done)}`;
 }
@@ -826,6 +830,9 @@ function showDetail(base, more) {
     }
     ${t.note ? `<p class="note">${esc(t.note)}</p>` : ''}
     ${t.source === 'manual' ? '<p class="note manual">公式おもちゃサイトには載っていない商品です。ニュース記事などをもとに手で追加しました。</p>' : ''}
+    <div class="detail-buttons">
+      ${icsEvents(t).length ? `<button type="button" class="sub-btn" data-ics="${esc(t.id)}">📅 カレンダーに追加</button>` : ''}
+    </div>
     <a class="official" href="${esc(t.url)}" target="_blank" rel="noopener">${t.url.includes('p-bandai.jp') ? 'プレミアムバンダイで見る ↗' : '公式ページで見る ↗'}</a>
   `;
   if (els.detail.open) return; // 説明が届いて描き直したときは、開き直さない・スクロールも戻さない
@@ -837,6 +844,90 @@ function closeDetail() {
   openId = null;
   if (typeof els.detail.close === 'function') els.detail.close();
   else els.detail.removeAttribute('open');
+}
+
+// ---------- カレンダーアプリに登録（.ics） ----------
+// サーバーなしで通知を受け取るため、発売日・予約締切を .ics にしてスマホのカレンダーに入れてもらう。
+// 予約締切には前日 9:00 に通知（終日の予定の 0:00 から 15 時間前）
+const SITE_URL = new URL('./', location.href).href;
+
+function icsText(s) {
+  return String(s ?? '').replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
+}
+// 1 行 75 バイトまで（それより長い行は折り返して、続きの行の頭に空白を入れる）
+function icsFold(line) {
+  const enc = new TextEncoder();
+  const out = [];
+  let cur = '';
+  for (const ch of line) {
+    if (enc.encode(cur + ch).length > (out.length ? 74 : 75)) {
+      out.push(cur);
+      cur = '';
+    }
+    cur += ch;
+  }
+  out.push(cur);
+  return out.join('\r\n ');
+}
+const icsDate = (iso) => iso.replace(/-/g, '');
+const nextDay = (iso) => new Date(Date.parse(iso) + 86400000).toISOString().slice(0, 10);
+
+// これから先（今日を含む）の発売日・予約締切の予定
+function icsEvents(t) {
+  const url = `${SITE_URL}?item=${encodeURIComponent(t.id)}`;
+  const desc = `${fmtPrice(t.price)}（税込）\n${riderLabel(riderKey(t), t.riderName)}\n${url}`;
+  const evs = [];
+  if (t.releaseDate && t.releaseDate >= TODAY) {
+    evs.push({ uid: `${t.id}-release`, date: t.releaseDate, summary: `発売：${t.name}`, desc });
+  }
+  if (hasDeadline(t) && t.preorderEnd >= TODAY) {
+    evs.push({ uid: `${t.id}-deadline`, date: t.preorderEnd, summary: `予約締切：${t.name}`, desc, alarm: true });
+  }
+  return evs;
+}
+
+function buildIcs(items) {
+  const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
+  const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//rider-toy//ライダーおもちゃ図鑑//JA', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH'];
+  for (const t of items) {
+    for (const e of icsEvents(t)) {
+      lines.push(
+        'BEGIN:VEVENT',
+        `UID:${e.uid}@rider-toy`,
+        `DTSTAMP:${stamp}`,
+        `DTSTART;VALUE=DATE:${icsDate(e.date)}`,
+        `DTEND;VALUE=DATE:${icsDate(nextDay(e.date))}`,
+        `SUMMARY:${icsText(e.summary)}`,
+        `DESCRIPTION:${icsText(e.desc)}`,
+        `URL:${t.url}`,
+        'TRANSP:TRANSPARENT'
+      );
+      if (e.alarm) {
+        lines.push('BEGIN:VALARM', 'ACTION:DISPLAY', 'TRIGGER:-PT15H', `DESCRIPTION:${icsText(`明日が予約締切：${t.name}`)}`, 'END:VALARM');
+      }
+      lines.push('END:VEVENT');
+    }
+  }
+  lines.push('END:VCALENDAR');
+  return lines.map(icsFold).join('\r\n') + '\r\n';
+}
+
+function downloadIcs(items, filename) {
+  const text = buildIcs(items);
+  const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  if (isIOS) {
+    // iPhone の Safari は .ics を開くと「カレンダーに追加」の画面になる（ダウンロードだとファイルに保存されるだけ）
+    location.href = `data:text/calendar;charset=utf-8,${encodeURIComponent(text)}`;
+    return;
+  }
+  const url = URL.createObjectURL(new Blob([text], { type: 'text/calendar;charset=utf-8' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
 
 // ---------- イベント ----------
@@ -948,6 +1039,10 @@ function bindEvents() {
     if (tg) return toggleGroup(Number(tg.dataset.group));
     const more = e.target.closest('[data-group-more]');
     if (more) return moreInGroup(Number(more.dataset.groupMore));
+    if (e.target.closest('[data-ics-wish]')) {
+      downloadIcs(filtered().filter((t) => wish.has(t.id)), 'rider-toy-wish.ics');
+      return;
+    }
     if (e.target.closest('[data-deadline-all]')) {
       deadlineAll = true;
       renderDeadline(filtered());
@@ -1003,6 +1098,11 @@ function bindEvents() {
     if (fav) {
       toggleWish(fav.dataset.fav);
       syncFav(fav.dataset.fav);
+    }
+    const ics = e.target.closest('[data-ics]');
+    if (ics) {
+      const t = toys.find((x) => x.id === ics.dataset.ics);
+      if (t) downloadIcs([t], `rider-toy-${t.id}.ics`);
     }
     const th = e.target.closest('.gthumb');
     if (th) {
