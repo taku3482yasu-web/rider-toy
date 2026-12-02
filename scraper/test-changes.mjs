@@ -124,3 +124,13 @@ assert.equal(ln.get('11'), undefined, '同じベルトの再販は「使える�
 assert.equal(ln.get('21'), undefined);
 assert.deepEqual(buildLinks([belt, cap, other], { links: { 21: ['10'] }, unlinks: { 20: ['10'] } }).get('10'), { usedBy: ['21'] }, 'extra.json の links / unlinks');
 console.log('links テスト OK');
+
+// 商品ごとの履歴
+const { addHistory } = await import('./changes.mjs');
+const hb = new Map([['1', { id: '1' }], ['2', { id: '2', history: [{ date: '2026-01-01', kind: 'start', from: null, to: '2026-01-01' }] }]]);
+assert.equal(addHistory(hb, [{ date: D, id: '1', kind: 'resale', name: 'x', from: '2026-01-01', to: D }, { date: D, id: '9', kind: 'start' }]), 1, '知らない ID は飛ばす');
+assert.deepEqual(hb.get('1').history, [{ date: D, kind: 'resale', from: '2026-01-01', to: D }], 'name・id は入れない');
+assert.equal(addHistory(hb, [{ date: D, id: '1', kind: 'resale', from: '2026-01-01', to: D }]), 0, '同じものは二重に入らない');
+addHistory(hb, [{ date: '2025-06-01', id: '2', kind: 'price', from: 1, to: 2 }]);
+assert.deepEqual(hb.get('2').history.map((h) => h.date), ['2025-06-01', '2026-01-01'], '古い順');
+console.log('history テスト OK');

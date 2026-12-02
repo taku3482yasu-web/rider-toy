@@ -19,7 +19,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as cheerio from 'cheerio';
 import { writeAppData } from './build.mjs';
-import { diffChanges, mergeChangeLog } from './changes.mjs';
+import { diffChanges, mergeChangeLog, addHistory } from './changes.mjs';
 import { checkToys } from './checks.mjs';
 import { buildFeed } from './feed.mjs';
 import { HINT_PAGES, MAX_TOPICS_PER_RUN, parseHints, topicId, mergeHints, mergeChecked } from './hints.mjs';
@@ -567,7 +567,14 @@ async function main() {
   }
 
   // 4) 書き込み（ここまで来たら全取得に成功している）
-  const toys = [...result.values()].sort((a, b) => String(b.id).localeCompare(String(a.id), 'en', { numeric: true }));
+  let prevChanges = null;
+  try {
+    prevChanges = JSON.parse(await fs.readFile(CHANGES_PATH, 'utf8'));
+  } catch {}
+  // 商品ごとの動き（history）に、直近のお知らせ（前回までの分も含めて）を積む。同じものは二重に入らない
+  const added = addHistory(result, [...(prevChanges || []), ...changes]);
+  if (added) console.log(`商品ごとの履歴: ${added}件 追加`);
+  const toys =[...result.values()].sort((a, b) => String(b.id).localeCompare(String(a.id), 'en', { numeric: true }));
 
   // 公式データのおかしな所（説明が読めない・画像が別商品っぽい など）を警告する
   const issues = checkToys(toys, { override: extra.override, checked: extra.checked || {}, today });
@@ -584,10 +591,6 @@ async function main() {
   let prevToysJson = '';
   try {
     prevToysJson = await fs.readFile(TOYS_PATH, 'utf8');
-  } catch {}
-  let prevChanges = null;
-  try {
-    prevChanges = JSON.parse(await fs.readFile(CHANGES_PATH, 'utf8'));
   } catch {}
   if (prevToysJson === toysJson) {
     if (!prevChanges) await fs.writeFile(CHANGES_PATH, '[]\n');

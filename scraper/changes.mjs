@@ -51,3 +51,23 @@ export function mergeChangeLog(prev, today, fresh) {
     (a, b) => b.date.localeCompare(a.date) || String(b.id).localeCompare(String(a.id), 'en', { numeric: true })
   );
 }
+
+// 商品ごとの動きをずっと残す（changes.json は 60 日で消えるので、toys.json の各商品の history に積む）。
+// 1 件の形: { date, kind, from, to }。同じ日の同じ種類は置き換え。古い順に最大 HISTORY_MAX 件
+export const HISTORY_MAX = 40;
+export function addHistory(byId, list) {
+  let n = 0;
+  for (const c of list) {
+    const t = byId.get(c.id);
+    if (!t) continue;
+    const e = { date: c.date, kind: c.kind, from: c.from ?? null, to: c.to ?? null };
+    const prev = t.history || [];
+    const same = prev.find((h) => h.date === e.date && h.kind === e.kind);
+    if (same && same.from === e.from && same.to === e.to) continue;
+    t.history = [...prev.filter((h) => h !== same), e]
+      .sort((a, b) => a.date.localeCompare(b.date))
+      .slice(-HISTORY_MAX);
+    n++;
+  }
+  return n;
+}

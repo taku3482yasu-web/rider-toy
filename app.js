@@ -850,7 +850,7 @@ function planStats() {
 }
 function planMonth(m) {
   if (m === TODAY.slice(0, 7)) return '今月';
-  return m.slice(0, 4) === TODAY.slice(0, 4) ? `${Number(m.slice(5))}月` : `'${m.slice(2, 4)}年${Number(m.slice(5))}月`;
+  return m.slice(0, 4) === TODAY.slice(0, 4) ? `${Number(m.slice(5))}月` : `${m.slice(2, 4)}年${Number(m.slice(5))}月`;
 }
 function renderPlan() {
   const { months, undated, later, past, sum } = planStats();
@@ -1136,6 +1136,29 @@ function linksHtml(t) {
     <p class="help-note links-note">公式の商品説明にベルトの名前が出てくる商品を結んでいます（ほかのベルトでも遊べる物や、載っていない物もあります）。</p>`;
 }
 
+// これまでの動き: スクレイパーが積んだ history（予約開始・再販・価格・発売日）に、
+// 今のデータから分かる「図鑑に載った日」「予約開始日」「発売日」を足して、新しい順に
+function historyHtml(t) {
+  const rows = (Array.isArray(t.history) ? t.history : [])
+    .filter((h) => CHANGE[h?.kind] && DATE_RE.test(h.date || ''))
+    .map((h) => ({ date: h.date, label: CHANGE[h.kind][0], cls: CHANGE[h.kind][1], text: changeText(h) }));
+  const has = (kind, date) => rows.some((r) => r.label === CHANGE[kind][0] && (!date || r.date === date || r.text.includes(fmtDate(date))));
+  if (t.preorderStart && t.preorderStart <= TODAY && !has('start', t.preorderStart) && !has('resale', t.preorderStart)) {
+    rows.push({ date: t.preorderStart, label: '予約開始', cls: 'c-start', text: '予約受付が始まった日' });
+  }
+  if (t.releaseDate && t.releaseDate <= TODAY) rows.push({ date: t.releaseDate, label: '発売', cls: 'c-release', text: '発売日' });
+  if (t.firstSeen) rows.push({ date: t.firstSeen, label: '登場', cls: 'c-seen', text: 'この図鑑に載った日' });
+  if (rows.length < 2 && !t.history?.length) return ''; // 1 行だけなら上の表と同じなので出さない
+  rows.sort((a, b) => b.date.localeCompare(a.date));
+  const resales = rows.filter((r) => r.cls === 'c-resale').length;
+  return `
+    <h3 class="sub">📜 これまでの動き${resales ? ` <small class="sub-count">再販 ${resales}回</small>` : ''}</h3>
+    <ol class="history">${rows
+      .map((r) => `<li><time datetime="${esc(r.date)}">${esc(r.date.replace(/-0?/g, "/"))}</time><span class="ev-kind ${r.cls}">${esc(r.label)}</span><span class="history-text">${esc(r.text)}</span></li>`)
+      .join('')}</ol>
+    <p class="help-note links-note">再販・価格・発売日の変化は、2026年12月から毎朝の取得で記録しています。</p>`;
+}
+
 // more: 詳細ファイルの中身。null は読み込み中、undefined は読めなかった
 function showDetail(base, more) {
   const t = { ...base, ...(more || {}) };
@@ -1186,6 +1209,7 @@ function showDetail(base, more) {
         : ''
     }
     ${t.note ? `<p class="note">${esc(t.note)}</p>` : ''}
+    ${more === null ? '' : historyHtml(t)}
     ${t.source === 'manual' ? '<p class="note manual">公式おもちゃサイトには載っていない商品です。ニュース記事などをもとに手で追加しました。</p>' : ''}
     ${buyBoxHtml(t)}
     <div class="detail-buttons">

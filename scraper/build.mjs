@@ -23,7 +23,7 @@ const LIST_KEYS = [
   'releaseDate', 'releaseMonth', 'preorderStart', 'preorderEnd', 'status',
   'isPremiumBandai', 'pbItem', 'url', 'source', 'firstSeen',
 ];
-const DETAIL_KEYS = ['age', 'description', 'contents', 'note'];
+const DETAIL_KEYS = ['age', 'description', 'contents', 'note', 'history'];
 
 const isEmpty = (v) => v == null || v === '' || v === false || (Array.isArray(v) && v.length === 0);
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);

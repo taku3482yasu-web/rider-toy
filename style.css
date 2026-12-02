@@ -666,3 +666,16 @@ input:focus-visible, select:focus-visible, button:focus-visible {
 .plan-undated { margin-top: 6px; font-size: 13px; color: var(--ink-2); }
 .plan-undated summary { cursor: pointer; padding: 4px 0; }
 .plan-undated .plan-items { padding-left: 0; }
+
+/* ---------- これまでの動き ---------- */
+.c-release { background: #3d3a36; }
+.c-seen { background: #8a847b; }
+.history { list-style: none; margin: 0; padding: 0 0 0 10px; border-left: 2px solid var(--line); display: grid; gap: 6px; }
+.history li { position: relative; display: grid; grid-template-columns: 5.4em auto 1fr; align-items: center; gap: 8px; font-size: 13px; }
+.history li::before {
+  content: ''; position: absolute; left: -15px; top: 50%; width: 8px; height: 8px; margin-top: -4px;
+  border-radius: 50%; background: var(--surface); border: 2px solid var(--ink-3);
+}
+.history time { color: var(--ink-2); font-variant-numeric: tabular-nums; white-space: nowrap; font-size: 12px; }
+.history .ev-kind { justify-self: start; }
+.history-text { min-width: 0; color: var(--ink-2); font-size: 12px; }
