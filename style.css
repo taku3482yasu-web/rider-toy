@@ -528,3 +528,23 @@ input:focus-visible, select:focus-visible, button:focus-visible {
   .updated { flex-basis: 100%; }
   .header-side { gap: 6px 8px; }
 }
+
+/* ---------- 締切が近いほしいもの ---------- */
+.deadline-notice { border-left-color: var(--pb); background: var(--surface); box-shadow: var(--shadow); }
+.deadline-notice .notice-text::before { content: "⏰ "; }
+
+/* ---------- 集め具合 ---------- */
+.collection {
+  margin-bottom: 16px; padding: 10px 14px; background: var(--surface);
+  border: 1px solid var(--line); border-radius: var(--radius);
+}
+.collection .news-title small { font-size: 11px; font-weight: 500; color: var(--ink-3); }
+.col-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.col-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 13px; }
+.col-name { font-weight: 700; min-width: 0; }
+.col-num { color: var(--ink-2); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.col-num strong { font-size: 15px; color: var(--ink); }
+.col-bar { height: 8px; margin: 4px 0 2px; border-radius: 999px; background: var(--bg); overflow: hidden; }
+.col-bar span { display: block; height: 100%; border-radius: inherit; background: #2b8a5e; }
+.col-missing { padding: 2px 0; font-size: 13px; }
+.col-complete { font-size: 12px; font-weight: 800; color: #2b8a5e; }

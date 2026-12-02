@@ -218,6 +218,11 @@ function writeQuery() {
 // list.json は [rider] / [category] と同じときは riders / categories を省いている
 const ridersOf = (t) => (t.riders?.length ? t.riders : t.rider ? [t.rider] : []);
 const catsOf = (t) => t.categories || [t.category];
+// 作品で絞り込むときのキー（複数の作品に入る商品もある。どれにも当てはまらなければ「その他」）
+function riderKeysOf(t) {
+  const codes = ridersOf(t).filter((c) => riderInfo.has(c));
+  return codes.length ? codes : [OTHER_RIDER];
+}
 
 // 説明文の検索用データ（gzip で約 150KB）は、検索欄に文字が入ったときに初めて読む
 function loadSearch() {
@@ -242,11 +247,7 @@ function filtered() {
   const max = state.max === '' ? null : Number(state.max);
   return toys.filter((t) => {
     if (showFreshOnly && !freshIds.has(t.id)) return false;
-    if (state.riders.size) {
-      const codes = ridersOf(t).filter((c) => riderInfo.has(c));
-      const keys = codes.length ? codes : [OTHER_RIDER];
-      if (!keys.some((c) => state.riders.has(c))) return false;
-    }
+    if (state.riders.size && !riderKeysOf(t).some((c) => state.riders.has(c))) return false;
     if (state.cats.size && !catsOf(t).some((c) => state.cats.has(c))) return false;
     if (min != null && (t.price == null || t.price < min)) return false;
     if (max != null && (t.price == null || t.price > max)) return false;
@@ -616,10 +617,61 @@ function moreInGroup(index) {
   syncGroupMore(g, index);
 }
 
+// 集め具合: 持ってる（✓）を付けた商品がある「作品×カテゴリ」ごとに、持ってる数／全部の数。
+// 数え方はしぼりこみ（作品・カテゴリ）と同じなので、「足りない物」ボタンで同じ件数の一覧が出る
+function collectionStats() {
+  const groups = new Map(); // "作品|カテゴリ" -> { rider, cat, total, owned }
+  for (const t of toys) {
+    if (!own.has(t.id)) continue;
+    const key = `${riderKey(t)}|${t.category}`;
+    if (!groups.has(key)) groups.set(key, { rider: riderKey(t), cat: t.category, total: 0, owned: 0 });
+  }
+  for (const g of groups.values()) {
+    for (const t of toys) {
+      if (!riderKeysOf(t).includes(g.rider) || !catsOf(t).includes(g.cat)) continue;
+      g.total++;
+      if (own.has(t.id)) g.owned++;
+    }
+  }
+  const order = orderedRiderKeys(new Set([...groups.values()].map((g) => g.rider)));
+  const catOrder = CATEGORIES.map(([c]) => c);
+  return [...groups.values()].sort(
+    (a, b) => order.indexOf(a.rider) - order.indexOf(b.rider) || catOrder.indexOf(a.cat) - catOrder.indexOf(b.cat)
+  );
+}
+
+function renderCollection() {
+  const stats = collectionStats();
+  if (!stats.length) return '';
+  return `
+    <section class="collection">
+      <h2 class="news-title">集め具合 <small>持ってる ✓ を付けた作品・カテゴリ</small></h2>
+      <ul class="col-list">${stats
+        .map((g) => {
+          const pct = Math.round((g.owned / g.total) * 100);
+          const rest = g.total - g.owned;
+          const label = `${riderLabel(g.rider).replace(/^仮面ライダー(?!（)/, '')} の ${CAT_LABEL[g.cat] || 'その他'}`;
+          return `
+          <li class="col-row${rest ? '' : ' col-done'}">
+            <div class="col-head">
+              <span class="col-name">${esc(label)}</span>
+              <span class="col-num"><strong>${g.owned}</strong>/${g.total}（${pct}%）</span>
+            </div>
+            <div class="col-bar" role="progressbar" aria-label="${esc(label)}の集め具合" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><span style="width:${pct}%"></span></div>
+            ${rest ? `<button type="button" class="link-btn col-missing" data-missing="${esc(g.rider)}|${esc(g.cat)}">足りない物 ${rest}件を見る ›</button>` : '<span class="col-complete">コンプリート！</span>'}
+          </li>`;
+        })
+        .join('')}</ul>
+    </section>`;
+}
+
 // 1) ほしいもの: これから発売・予約受付中のものを日付が近い順 → 発売済みは後ろに新しい順
 function renderWish(items) {
+  return renderCollection() + renderWishList(items);
+}
+function renderWishList(items) {
   if (!wish.size) {
-    return `<p class="empty">まだ何も入っていません。<br>カードの ♡ を押すと、ここに集まります。</p>`;
+    return `<p class="empty">ほしいものはまだ何も入っていません。<br>カードの ♡ を押すと、ここに集まります。</p>`;
   }
   const mine = items.filter((t) => wish.has(t.id));
   if (!mine.length) return `<p class="empty">しぼりこみ条件に合うほしいものがありません。</p>`;
@@ -1033,6 +1085,7 @@ function syncOwn(id) {
     b.setAttribute('aria-label', label);
   });
   if (state.view === 'wish') render();
+  checkDeadlineSoon();
 }
 
 // ♡ を押したとき: 一覧を作り直さず（スクロール位置や読み込んだ分を保ったまま）ボタンだけ切り替える
@@ -1047,6 +1100,7 @@ function syncFav(id) {
   });
   els.wishCount.textContent = wish.size ? String(wish.size) : '';
   if (state.view === 'wish') render();
+  if (toys.length) checkDeadlineSoon();
 }
 
 function toggleSet(set, v) {
@@ -1140,6 +1194,14 @@ function bindEvents() {
     if (tg) return toggleGroup(Number(tg.dataset.group));
     const more = e.target.closest('[data-group-more]');
     if (more) return moreInGroup(Number(more.dataset.groupMore));
+    const missing = e.target.closest('[data-missing]');
+    if (missing) {
+      const [rider, cat] = missing.dataset.missing.split('|');
+      Object.assign(state, { q: '', riders: new Set([rider]), cats: new Set([cat]), min: '', max: '', rel: '', shop: '', newOnly: false, own: 'no', sort: 'dateDesc', view: 'list' });
+      showFreshOnly = false;
+      update();
+      return;
+    }
     if (e.target.closest('[data-ics-wish]')) {
       downloadIcs(filtered().filter((t) => wish.has(t.id)), 'rider-toy-wish.ics');
       return;
@@ -1372,6 +1434,39 @@ function checkSharedWish(param) {
 
 // ---------- ほしいものの変化 ----------
 // 前に開いたとき以降の変化のうち、ほしいものの分があれば上部に出す（いちばん上・ほかのお知らせより優先）
+// ほしいもの（まだ持ってない物）の予約締切が DEADLINE_SOON 日以内なら、いちばん上に出す。
+// × で閉じたらその日はもう出さない
+const DEADLINE_SOON = 3;
+const DEADLINE_DISMISS_KEY = 'riderToy.deadlineDismissed';
+function soonDeadlines() {
+  return toys
+    .filter((t) => wish.has(t.id) && !own.has(t.id) && isOpenPreorder(t) && daysUntil(t.preorderEnd) <= DEADLINE_SOON)
+    .sort((a, b) => a.preorderEnd.localeCompare(b.preorderEnd));
+}
+function checkDeadlineSoon() {
+  const bar = $('#deadlineNotice');
+  const list = soonDeadlines();
+  if (!list.length || storageGet(DEADLINE_DISMISS_KEY) === TODAY) {
+    bar.hidden = true;
+    return;
+  }
+  const t = list[0];
+  const n = daysUntil(t.preorderEnd);
+  $('#deadlineNoticeText').textContent = `予約締切が近いほしいもの：${t.name}（${n <= 0 ? '今日まで' : `あと${n}日`}）${list.length > 1 ? ` ほか${list.length - 1}件` : ''}`;
+  bar.hidden = false;
+  $('#deadlineNoticeShow').onclick = () => {
+    bar.hidden = true;
+    if (list.length === 1) return openDetail(t.id);
+    state.view = 'wish';
+    showFreshOnly = false;
+    update();
+  };
+  $('#deadlineNoticeClose').onclick = () => {
+    bar.hidden = true;
+    storageSet(DEADLINE_DISMISS_KEY, TODAY);
+  };
+}
+
 function checkWishChanges() {
   const seen = storageGet(CHANGES_SEEN_KEY);
   const latest = changes[0]?.date;
@@ -1490,6 +1585,7 @@ function setupUpdateBar() {
       buildChips();
       checkFresh();
       checkWishChanges();
+      checkDeadlineSoon();
       renderControls();
       render();
     } catch (err) {
@@ -1522,6 +1618,7 @@ async function main() {
     bindEvents();
     checkFresh();
     checkWishChanges();
+    checkDeadlineSoon();
     update(); // ?wish= は URL から消える（状態として持たない）
     checkSharedWish(sharedWish);
     if (sharedItem) openDetail(sharedItem); // 共有 URL（?item=ID）で開いたら、その商品の詳細を開く
