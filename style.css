@@ -548,3 +548,8 @@ input:focus-visible, select:focus-visible, button:focus-visible {
 .col-bar span { display: block; height: 100%; border-radius: inherit; background: #2b8a5e; }
 .col-missing { padding: 2px 0; font-size: 13px; }
 .col-complete { font-size: 12px; font-weight: 800; color: #2b8a5e; }
+
+/* ---------- RSS ---------- */
+.rss-box { margin-top: 14px; padding: 10px 14px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
+.rss-row { display: flex; gap: 8px; align-items: center; }
+.rss-url { flex: 1; min-width: 0; resize: none; }

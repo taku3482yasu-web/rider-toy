@@ -442,6 +442,20 @@ function newsRow(c) {
     </li>`;
 }
 
+// RSS: お知らせを RSS アプリで受け取る（data/feed.xml はスクレイパーが作る）
+const FEED_URL = new URL('data/feed.xml', location.href).href;
+function rssBox() {
+  return `
+    <section class="rss-box">
+      <h2 class="news-title">📡 RSS で受け取る</h2>
+      <p class="help-note">RSS アプリ（Feedly・Inoreader など）にこの URL を登録すると、アプリを開かなくても予約開始・再販・延期などのお知らせが届きます（毎朝 7 時ごろ更新）。</p>
+      <div class="rss-row">
+        <input class="io-text rss-url" type="text" value="${esc(FEED_URL)}" readonly aria-label="RSS の URL" onclick="this.select()">
+        <button type="button" class="sub-btn" data-rss>URL をコピー</button>
+      </div>
+    </section>`;
+}
+
 // お知らせ: 予約開始・再販・価格変更・発売日決定・延期を日付ごとに（ほしいものの分は上にまとめる）
 function renderNews() {
   const list = changes.filter((c) => CHANGE[c.kind]);
@@ -774,7 +788,7 @@ function render() {
     return;
   }
   if (state.view === 'news') {
-    els.list.innerHTML = renderNews();
+    els.list.innerHTML = renderNews() + rssBox();
     return;
   }
 
@@ -1194,6 +1208,8 @@ function bindEvents() {
     if (tg) return toggleGroup(Number(tg.dataset.group));
     const more = e.target.closest('[data-group-more]');
     if (more) return moreInGroup(Number(more.dataset.groupMore));
+    const rss = e.target.closest('[data-rss]');
+    if (rss) return copyText(FEED_URL, rss);
     const missing = e.target.closest('[data-missing]');
     if (missing) {
       const [rider, cat] = missing.dataset.missing.split('|');

@@ -21,6 +21,7 @@ import * as cheerio from 'cheerio';
 import { writeAppData } from './build.mjs';
 import { diffChanges, mergeChangeLog } from './changes.mjs';
 import { checkToys } from './checks.mjs';
+import { buildFeed } from './feed.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -30,6 +31,7 @@ const META_PATH = path.join(DATA_DIR, 'meta.json');
 const RIDERS_PATH = path.join(ROOT, 'riders.json');
 const EXTRA_PATH = path.join(DATA_DIR, 'extra.json');
 const CHANGES_PATH = path.join(DATA_DIR, 'changes.json');
+const FEED_PATH = path.join(DATA_DIR, 'feed.xml');
 
 const ORIGIN = 'https://toy.bandai.co.jp';
 const LIST_PATH = '/ja/series/rider/item/';
@@ -576,6 +578,12 @@ async function main() {
   } catch {}
   if (prevToysJson === toysJson) {
     if (!prevChanges) await fs.writeFile(CHANGES_PATH, '[]\n');
+    // RSS がまだなければ作る（中身が同じ日に毎回書き換えると空コミットになるので、ないときだけ）
+    try {
+      await fs.access(FEED_PATH);
+    } catch {
+      await fs.writeFile(FEED_PATH, buildFeed(prevChanges || [], new Map(toys.map((t) => [t.id, t]))));
+    }
     // アプリ用ファイルがない・古い形のときだけ作り直す（中身が同じなら書き換えない）
     if (await writeAppData(toys)) console.log('アプリ用データだけ作り直しました');
     console.log('変更なし。toys.json は書き換えません');
@@ -598,6 +606,7 @@ async function main() {
   const log = mergeChangeLog(prevChanges || [], today, changes);
   // 1 件 1 行（差分が見やすいように）
   await fs.writeFile(CHANGES_PATH, `[\n${log.map((c) => JSON.stringify(c)).join(',\n')}\n]\n`);
+  await fs.writeFile(FEED_PATH, buildFeed(log, new Map(toys.map((t) => [t.id, t]))));
   if (changes.length) console.log(`変化: ${changes.length}件（${[...new Set(changes.map((c) => c.kind))].join(', ')}）`);
   await writeAppData(toys);
   console.log(`== 完了: 全${toys.length}件（新着${newIds.length}件）==`);

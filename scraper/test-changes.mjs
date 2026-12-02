@@ -71,3 +71,22 @@ assert.deepEqual(kindsOf([{ ...okToy, description: '' }]), ['1:no-description'])
 assert.deepEqual(kindsOf([okToy, { ...okToy, id: '2' }]).sort(), ['1:dup-image', '2:dup-image']);
 assert.deepEqual(kindsOf([{ ...okToy, price: 10, releaseDate: '2099-01-01', preorderStart: '2026-05-01', preorderEnd: '2026-04-01' }]), ['1:bad-price', '1:bad-date', '1:bad-period']);
 console.log('checks テスト OK');
+
+// RSS
+const { buildFeed } = await import('./feed.mjs');
+const feed = buildFeed(
+  [
+    { date: '2026-12-02', id: '21219', kind: 'resale', name: 'A&B<セット>', from: '2026-09-07', to: '2026-12-02' },
+    { date: '2026-12-01', id: '9', kind: 'delay', name: 'X', from: '2027-01-24', to: '2027-02-28' },
+    { date: '2026-12-01', id: '9', kind: 'unknown', name: 'X' },
+  ],
+  new Map([['21219', { name: 'A&B<セット>', price: 7700, riderName: '仮面ライダーガッチャード' }]]),
+  new Date('2026-12-02T00:00:00Z')
+);
+assert.equal((feed.match(/<item>/g) || []).length, 2, '知らない種類は入れない');
+assert.ok(feed.includes('<title>【再販】A&amp;B&lt;セット&gt;</title>'), 'XML の特殊文字をエスケープ');
+assert.ok(feed.includes('?item=21219</link>'));
+assert.ok(feed.includes('2026年12月2日から再び予約受付中 ・ 7,700円（税込） ・ 仮面ライダーガッチャード'));
+assert.ok(feed.includes('<pubDate>Tue, 01 Dec 2026 22:00:00 GMT</pubDate>'), '取得日の 7:00 JST');
+assert.ok(feed.includes('発売日が 2027年1月24日 → 2027年2月28日 に延期'));
+console.log('feed テスト OK');

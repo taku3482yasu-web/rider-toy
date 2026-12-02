@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
+ <channel>
+  <title>ライダーおもちゃ図鑑 お知らせ</title>
+  <link>https://taku3482yasu-web.github.io/rider-toy/?view=news</link>
+  <atom:link href="https://taku3482yasu-web.github.io/rider-toy/data/feed.xml" rel="self" type="application/rss+xml"/>
+  <description>仮面ライダーのおもちゃの予約開始・再販・価格変更・発売日の決定や延期（非公式ファンサイト）</description>
+  <language>ja</language>
+  <lastBuildDate>Wed, 02 Dec 2026 02:33:40 GMT</lastBuildDate>
+ </channel>
+</rss>
