@@ -90,3 +90,37 @@ assert.ok(feed.includes('2026年12月2日から再び予約受付中 ・ 7,700�
 assert.ok(feed.includes('<pubDate>Tue, 01 Dec 2026 22:00:00 GMT</pubDate>'), '取得日の 7:00 JST');
 assert.ok(feed.includes('発売日が 2027年1月24日 → 2027年2月28日 に延期'));
 console.log('feed テスト OK');
+
+// 一覧に載らないプレバン商品の手がかり
+const { parseHints, mergeHints, mergeChecked } = await import('./hints.mjs');
+const hintHtml = `<title>トップ | x</title>
+<a href="https://p-bandai.jp/item/item-1000260302/"><picture><img src="https://a/b.jpg" alt="レイジングソード1"></picture></a>
+<a class="contentList" href="https://p-bandai.jp/item/item-1000257143/"><img src="https://a/g.jpg" alt="gochipod"><p class="ttl">『仮面ライダーガヴ』より「ゴチポッド」が登場!</p></a>
+<a href="./topics/01_21413/">記事</a><a href="https://example.com/ja/series/rider/topics/01_1/">よそ</a>`;
+const h = parseHints(hintHtml, 'https://toy.bandai.co.jp/ja/series/rider/');
+assert.deepEqual(h.pbs.map((p) => [p.pb, p.label]), [['1000260302', 'レイジングソード'], ['1000257143', 'ゴチポッド']], 'alt の番号を外す・ファイル名っぽい alt より「」の中');
+assert.deepEqual(h.topics, ['https://toy.bandai.co.jp/ja/series/rider/topics/01_21413/'], 'よそのサイトの記事は読まない');
+const found = h.pbs.map((p) => ({ ...p, from: 'top' }));
+const m1 = mergeHints({}, found, { known: new Set(['1000257143']), today: D });
+assert.deepEqual(m1.unknown.map((u) => [u.pb, u.firstSeen]), [['1000260302', D]], '一覧にある番号は出さない');
+assert.deepEqual(mergeHints(m1, [], { known: new Set(), today: '2026-12-20' }).unknown.map((u) => u.firstSeen), [D], '見えなくなっても 60 日は残す');
+assert.deepEqual(mergeHints(m1, [], { known: new Set(), today: '2027-02-20' }).unknown, [], '60 日たったら消す');
+assert.deepEqual(mergeHints(m1, [], { known: new Set(), ignore: ['1000260302'], today: D }).unknown, [], 'ignorePb');
+assert.deepEqual(mergeChecked(['a', 'b'], ['c', 'a']), ['c', 'a', 'b']);
+console.log('hints テスト OK');
+
+// 連動（このベルトで使えるアイテム）
+const { buildLinks, beltKey } = await import('./build.mjs');
+assert.equal(beltKey('変身ベルト　DXゼッツドライバー'), 'DXゼッツドライバー');
+assert.equal(beltKey('変身ベルト DXガッチャードライバー（初回版）'), 'DXガッチャードライバー');
+const belt = { id: '10', name: '変身ベルト DXゼッツドライバー', category: 'belt', description: '' };
+const belt2 = { id: '11', name: 'SUPER BEST 変身ベルト DXゼッツドライバー', category: 'belt', description: 'DXゼッツドライバーの再販' };
+const cap = { id: '20', name: 'DXカプセムセット', category: 'linkitem', description: '変身ベルトDXゼッツドライバー（別売）に装填すると…' };
+const other = { id: '21', name: 'DXなにか', category: 'linkitem', description: '関係ない説明' };
+const ln = buildLinks([belt, belt2, cap, other]);
+assert.deepEqual(ln.get('20'), { uses: ['10'] }, '説明にベルトの名前');
+assert.deepEqual(ln.get('10'), { usedBy: ['20'] });
+assert.equal(ln.get('11'), undefined, '同じベルトの再販は「使える」にしない');
+assert.equal(ln.get('21'), undefined);
+assert.deepEqual(buildLinks([belt, cap, other], { links: { 21: ['10'] }, unlinks: { 20: ['10'] } }).get('10'), { usedBy: ['21'] }, 'extra.json の links / unlinks');
+console.log('links テスト OK');

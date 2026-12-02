@@ -22,6 +22,7 @@ import { writeAppData } from './build.mjs';
 import { diffChanges, mergeChangeLog } from './changes.mjs';
 import { checkToys } from './checks.mjs';
 import { buildFeed } from './feed.mjs';
+import { HINT_PAGES, MAX_TOPICS_PER_RUN, parseHints, topicId, mergeHints, mergeChecked } from './hints.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -32,6 +33,7 @@ const RIDERS_PATH = path.join(ROOT, 'riders.json');
 const EXTRA_PATH = path.join(DATA_DIR, 'extra.json');
 const CHANGES_PATH = path.join(DATA_DIR, 'changes.json');
 const FEED_PATH = path.join(DATA_DIR, 'feed.xml');
+const HINTS_PATH = path.join(DATA_DIR, 'hints.json');
 
 const ORIGIN = 'https://toy.bandai.co.jp';
 const LIST_PATH = '/ja/series/rider/item/';
@@ -517,6 +519,15 @@ async function main() {
   const manualIds = new Set(extra.add.map((a) => a.id));
   for (const [id, t] of result) if (t.source === 'manual' && !manualIds.has(id)) result.delete(id);
 
+  // 2.7) 一覧に載らないプレバン商品の手がかり（トップのバナー・トピックス）。
+  //      ここで失敗しても本体の更新は止めない（警告だけ出して前回の hints.json のまま）
+  let hintsJson = null;
+  try {
+    hintsJson = await collectHints(result, extra, today);
+  } catch (err) {
+    console.warn(`::warning::プレバン商品の手がかり集めに失敗しました（本体の更新は続けます）: ${err.message}`);
+  }
+
   // 3) 詳細を取っていない商品だけ詳細ページを取得（新しい ID から）。
   //    前の読み方で説明が空だった商品（新しい書き方のページ）も一度だけ取り直す
   const needDetail = [...result.values()]
@@ -567,6 +578,8 @@ async function main() {
   }
   const toysJson = JSON.stringify(toys, null, 1) + '\n';
 
+  if (hintsJson) await writeIfChanged(HINTS_PATH, hintsJson);
+
   // 何も変わっていなければ meta も触らない（毎日空コミットしないため）
   let prevToysJson = '';
   try {
@@ -612,7 +625,56 @@ async function main() {
   console.log(`== 完了: 全${toys.length}件（新着${newIds.length}件）==`);
 }
 
-export { parseList, parseDetail, parseFreeSpace, pickCategory };
+// ---------- 一覧に載らないプレバン商品の手がかり ----------
+async function collectHints(result, extra, today) {
+  let prev = {};
+  try {
+    prev = JSON.parse(await fs.readFile(HINTS_PATH, 'utf8'));
+  } catch {}
+  const found = [];
+  const topics = new Set();
+  const add = (parsed, from) => {
+    for (const p of parsed.pbs) found.push({ ...p, from });
+    for (const u of parsed.topics) topics.add(u);
+  };
+  for (const p of HINT_PAGES) {
+    const url = ORIGIN + p;
+    add(parseHints(await politeFetch(url), url), url);
+  }
+  // まだ読んでいないトピックス記事（新しいものから）
+  const checked = new Set(prev.checkedTopics || []);
+  const fresh = [...topics].filter((u) => topicId(u) && !checked.has(topicId(u)))
+    .sort((a, b) => topicId(b).localeCompare(topicId(a), 'en', { numeric: true }))
+    .slice(0, MAX_TOPICS_PER_RUN);
+  const readIds = [];
+  for (const url of fresh) {
+    try {
+      add(parseHints(await politeFetch(url), url), url);
+      readIds.push(topicId(url));
+    } catch (err) {
+      if (err instanceof HttpError && err.status === 404) readIds.push(topicId(url));
+      else throw err;
+    }
+  }
+  const known = new Set();
+  for (const t of result.values()) if (t.pbItem) known.add(String(t.pbItem));
+  for (const a of extra.add) known.add(String(a.id).replace(/^pb/, ''));
+  const { unknown } = mergeHints(prev, found, { known, ignore: extra.ignorePb || [], today });
+  for (const u of unknown) console.warn(`::warning::一覧にないプレバン商品 ${u.pb}「${u.label}」 https://p-bandai.jp/item/item-${u.pb}/ （${u.from}）→ 仮面ライダーの商品なら extra.json の add に、関係なければ ignorePb に`);
+  console.log(`手がかり: トップ・トピックス ${HINT_PAGES.length}ページ ＋ 記事 ${readIds.length}件 → 一覧にないプレバン商品 ${unknown.length}件`);
+  const out = { unknown, checkedTopics: mergeChecked(prev.checkedTopics, readIds) };
+  return JSON.stringify(out, null, 1) + '\n';
+}
+
+async function writeIfChanged(file, text) {
+  try {
+    if ((await fs.readFile(file, 'utf8')) === text) return false;
+  } catch {}
+  await fs.writeFile(file, text);
+  return true;
+}
+
+export { parseList, parseDetail, parseFreeSpace, pickCategory, collectHints };
 
 // テストから import されたときは取得処理を動かさない
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

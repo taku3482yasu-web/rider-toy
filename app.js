@@ -83,6 +83,7 @@ let searchText = null; // id -> 説明文・セット内容（小文字）。検
 let searchLoading = null;
 let changes = []; // data/changes.json（新しい順）
 let latestChange = new Map(); // id -> 直近 BADGE_DAYS 日の最新の変化（カードのバッジ用）
+let hints = []; // data/hints.json の unknown（公式サイトで見つけた、一覧にないプレバン商品）
 
 const state = {
   q: '',
@@ -528,6 +529,31 @@ function newsRow(c) {
     </li>`;
 }
 
+// 公式サイトのバナー・トピックスにだけ出ていて、商品一覧にないプレバン商品（data/hints.json）
+function hintsBox() {
+  if (!hints.length) return '';
+  return `
+    <section class="hints-box">
+      <h2 class="news-title">🔎 一覧にないプレバン商品 <small>${hints.length}件</small></h2>
+      <p class="help-note">公式おもちゃサイトのバナーやトピックスに出ているのに、商品一覧にはまだ載っていないプレミアムバンダイの商品です。予約は早めに締め切られることがあるので、プレバンのページで確かめてください。</p>
+      <ul class="hint-list">${hints
+        .map(
+          (u) => `
+        <li class="hint">
+          <a href="https://p-bandai.jp/item/item-${esc(u.pb)}/" target="_blank" rel="noopener">
+            ${/^https:\/\//.test(u.image || '') ? `<img src="${esc(u.image)}" alt="" width="120" height="68" loading="lazy" decoding="async">` : ''}
+            <span class="hint-body">
+              <span class="hint-name">${esc(u.label || `プレバン商品 ${u.pb}`)}</span>
+              ${u.text ? `<span class="hint-text">${esc(u.text)}</span>` : ''}
+              <span class="hint-meta">${u.firstSeen ? `${esc(fmtDate(u.firstSeen))}に見つけた ・ ` : ''}プレミアムバンダイで見る ↗</span>
+            </span>
+          </a>
+        </li>`
+        )
+        .join('')}</ul>
+    </section>`;
+}
+
 // RSS: お知らせを RSS アプリで受け取る（data/feed.xml はスクレイパーが作る）
 const FEED_URL = new URL('data/feed.xml', location.href).href;
 function rssBox() {
@@ -874,7 +900,7 @@ function render() {
     return;
   }
   if (state.view === 'news') {
-    els.list.innerHTML = renderNews() + rssBox();
+    els.list.innerHTML = renderNews() + hintsBox() + rssBox();
     return;
   }
 
@@ -970,29 +996,48 @@ function openDetail(id) {
 // 関連商品: 同じ作品の同じカテゴリを最大 10 件。変身ベルトなら同じ作品のキーアイテム
 // （カプセム・ライドウォッチなど）を先に並べる
 const RELATED_MAX = 10;
-function relatedItems(t) {
+function relatedItems(t, skip = new Set()) {
   const key = riderKey(t);
-  const same = toys.filter((x) => x.id !== t.id && riderKey(x) === key).sort(compare('dateDesc'));
+  const same = toys.filter((x) => x.id !== t.id && !skip.has(x.id) && riderKey(x) === key).sort(compare('dateDesc'));
   const keyItems = t.category === 'belt' ? same.filter((x) => catsOf(x).includes('linkitem')) : [];
   const sameCat = same.filter((x) => catsOf(x).includes(t.category));
   return [...new Set([...keyItems, ...sameCat])].slice(0, RELATED_MAX);
 }
-function relatedHtml(t) {
-  const list = relatedItems(t);
-  if (!list.length) return '';
-  const title = t.category === 'belt' ? '同じ作品のキーアイテム・変身ベルト' : `同じ作品の${CAT_LABEL[t.category] || 'その他'}`;
-  return `
-    <h3 class="sub">${esc(title)}</h3>
-    <div class="rel-row">${list
-      .map(
-        (x) => `
+function relRow(list) {
+  return `<div class="rel-row">${list
+    .map(
+      (x) => `
       <button type="button" class="rel-item" data-rel="${esc(x.id)}">
         ${thumbImg(x, 96)}
+        ${own.has(x.id) ? '<span class="rel-own" title="持ってる">✓</span>' : ''}
         <span class="rel-name">${esc(x.name)}</span>
         <span class="rel-price">${esc(fmtPrice(x.price))}</span>
       </button>`
-      )
-      .join('')}</div>`;
+    )
+    .join('')}</div>`;
+}
+function relatedHtml(t) {
+  const list = relatedItems(t, new Set([...(t.uses || []), ...(t.usedBy || [])]));
+  if (!list.length) return '';
+  const title = t.category === 'belt' ? '同じ作品のキーアイテム・変身ベルト' : `同じ作品の${CAT_LABEL[t.category] || 'その他'}`;
+  return `<h3 class="sub">${esc(title)}</h3>${relRow(list)}`;
+}
+
+// 連動: 説明文にベルトの名前が出てくる商品どうし（scraper/build.mjs の buildLinks が作る uses / usedBy）
+function linksHtml(t) {
+  const pick = (ids) => (Array.isArray(ids) ? ids.map((id) => toys.find((x) => x.id === id)).filter(Boolean) : []);
+  const usedBy = pick(t.usedBy).sort(compare('dateDesc'));
+  const uses = pick(t.uses);
+  if (!usedBy.length && !uses.length) return '';
+  const owned = usedBy.filter((x) => own.has(x.id)).length;
+  return `
+    ${uses.length ? `<h3 class="sub">🔗 対応する変身ベルト</h3>${relRow(uses)}` : ''}
+    ${
+      usedBy.length
+        ? `<h3 class="sub">🔗 このベルトで使えるアイテム <small class="sub-count">${usedBy.length}件${owned ? ` ・ 持ってる ${owned}` : ''}</small></h3>${relRow(usedBy)}`
+        : ''
+    }
+    <p class="help-note links-note">公式の商品説明にベルトの名前が出てくる商品を結んでいます（ほかのベルトでも遊べる物や、載っていない物もあります）。</p>`;
 }
 
 // more: 詳細ファイルの中身。null は読み込み中、undefined は読めなかった
@@ -1051,6 +1096,7 @@ function showDetail(base, more) {
       <button type="button" class="sub-btn" data-share="${esc(t.id)}">↗ 共有</button>
       ${icsEvents(t).length ? `<button type="button" class="sub-btn" data-ics="${esc(t.id)}">📅 カレンダーに追加</button>` : ''}
     </div>
+    ${linksHtml(t)}
     ${relatedHtml(t)}
     <a class="official" href="${esc(t.url)}" target="_blank" rel="noopener">${t.url.includes('p-bandai.jp') ? 'プレミアムバンダイで見る ↗' : '公式ページで見る ↗'}</a>
   `;
@@ -1814,15 +1860,22 @@ function setupApp() {
 // fresh: 「新しい情報があります」バーを押したとき。キャッシュではなくネットの最新を取る
 async function loadData(fresh = false) {
   const q = fresh ? '?fresh=1' : '';
-  const [toysRes, metaRes, changesRes] = await Promise.all([
+  const [toysRes, metaRes, changesRes, hintsRes] = await Promise.all([
     fetch(`data/list.json${q}`),
     fetch(`data/meta.json${q}`).catch(() => null),
     fetch(`data/changes.json${q}`).catch(() => null),
+    fetch(`data/hints.json${q}`).catch(() => null),
   ]);
   try {
     changes = changesRes && changesRes.ok ? await changesRes.json() : [];
   } catch {
     changes = [];
+  }
+  try {
+    const h = hintsRes && hintsRes.ok ? await hintsRes.json() : null;
+    hints = Array.isArray(h?.unknown) ? h.unknown.filter((u) => /^\d{10}$/.test(u?.pb || '')) : [];
+  } catch {
+    hints = [];
   }
   const since = new Date(Date.parse(TODAY) - BADGE_DAYS * 86400000).toISOString().slice(0, 10);
   latestChange = new Map();
