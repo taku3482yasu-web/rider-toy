@@ -15,6 +15,9 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
   <meta name="apple-mobile-web-app-title" content="おもちゃ図鑑">
   <link rel="stylesheet" href="style.css">
+  <!-- 一覧のデータは app.js を待たずに読み始める -->
+  <link rel="preload" href="data/list.json" as="fetch" crossorigin>
+  <link rel="preload" href="riders.json" as="fetch" crossorigin>
 </head>
 <body>
   <header class="site-header">
@@ -27,6 +30,11 @@
       </div>
     </div>
   </header>
+
+  <div class="notice update-bar" id="updateBar" role="status" hidden>
+    <span class="notice-text">新しい情報があります</span>
+    <button type="button" class="update-btn" id="updateBtn">更新</button>
+  </div>
 
   <div class="notice" id="notice" hidden>
     <span id="noticeText"></span>
@@ -90,7 +98,7 @@
       </label>
     </aside>
 
-    <section class="results">
+    <section class="results is-loading">
       <nav class="tabs" id="tabs" aria-label="表示の切り替え">
         <button type="button" data-view="list">一覧</button>
         <button type="button" data-view="calendar">カレンダー</button>

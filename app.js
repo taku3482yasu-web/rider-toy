@@ -981,6 +981,11 @@ function setupApp() {
 
   // オフラインでも見られるようにする（file:// や非対応ブラウザでは何もしない）
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+    // 裏で取った最新データが前回と違ったら知らせが来る。データの読み込みより先に届くこともあるので最初に登録する
+    navigator.serviceWorker.addEventListener('message', (e) => {
+      if (e.data?.type === 'data-updated') $('#updateBar').hidden = false;
+    });
+    navigator.serviceWorker.startMessages?.();
     navigator.serviceWorker.register('sw.js').catch((err) => console.warn('サービスワーカー登録失敗', err));
   }
 
@@ -1018,30 +1023,61 @@ function setupApp() {
   });
 }
 
+// ---------- データの読み込み ----------
+// サービスワーカーがキャッシュをすぐ返すので、2 回目以降はすぐ表示される。
+// fresh: 「新しい情報があります」バーを押したとき。キャッシュではなくネットの最新を取る
+async function loadData(fresh = false) {
+  const q = fresh ? '?fresh=1' : '';
+  const [toysRes, metaRes] = await Promise.all([
+    fetch(`data/list.json${q}`),
+    fetch(`data/meta.json${q}`).catch(() => null),
+  ]);
+  if (!toysRes.ok) throw new Error('データを読み込めませんでした');
+  toys = await toysRes.json();
+  const meta = metaRes && metaRes.ok ? await metaRes.json() : null;
+  if (meta?.lastUpdated) {
+    const d = new Date(meta.lastUpdated);
+    els.updated.textContent = `最終更新 ${d.toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo', year: 'numeric', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })} ・ 全${toys.length.toLocaleString()}件`;
+  } else {
+    els.updated.textContent = `全${toys.length.toLocaleString()}件`;
+  }
+  // 説明文などは次に開いたときに読み直す
+  details.clear();
+  searchText = null;
+  searchLoading = null;
+}
+
+// サービスワーカーが裏で取った最新データが前回と違ったら、バーを出す。押したら差し替える
+function setupUpdateBar() {
+  const bar = $('#updateBar');
+  $('#updateBtn').addEventListener('click', async () => {
+    bar.hidden = true;
+    try {
+      await loadData(true);
+      buildChips();
+      checkFresh();
+      renderControls();
+      render();
+    } catch (err) {
+      console.error(err);
+      bar.hidden = false;
+    }
+  });
+}
+
 // ---------- 起動 ----------
 async function main() {
   try {
-    const [toysRes, ridersRes, metaRes] = await Promise.all([
-      fetch('data/list.json', { cache: 'no-cache' }),
-      fetch('riders.json', { cache: 'no-cache' }),
-      fetch('data/meta.json', { cache: 'no-cache' }).catch(() => null),
-    ]);
-    if (!toysRes.ok || !ridersRes.ok) throw new Error('データを読み込めませんでした');
-    toys = await toysRes.json();
+    const [ridersRes] = await Promise.all([fetch('riders.json'), loadData()]);
+    if (!ridersRes.ok) throw new Error('データを読み込めませんでした');
     riders = await ridersRes.json();
-    const meta = metaRes && metaRes.ok ? await metaRes.json() : null;
-
     riders.forEach((r, i) => {
       riderIndex.set(r.code, i);
       riderInfo.set(r.code, r);
     });
-    if (meta?.lastUpdated) {
-      const d = new Date(meta.lastUpdated);
-      els.updated.textContent = `最終更新 ${d.toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo', year: 'numeric', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })} ・ 全${toys.length.toLocaleString()}件`;
-    } else {
-      els.updated.textContent = `全${toys.length.toLocaleString()}件`;
-    }
 
+    setupUpdateBar();
+    els.list.closest('.results').classList.remove('is-loading');
     readQuery();
     loadWish();
     buildChips();
@@ -1051,6 +1087,7 @@ async function main() {
   } catch (err) {
     console.error(err);
     els.updated.textContent = '';
+    els.list.closest('.results').classList.remove('is-loading');
     els.list.innerHTML = `<p class="empty">データを読み込めませんでした。時間をおいて再読み込みしてください。</p>`;
   }
 }

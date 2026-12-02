@@ -427,3 +427,15 @@ input:focus-visible, select:focus-visible, button:focus-visible {
 .note { margin: 12px 0 0; padding: 8px 12px; border-radius: 8px; background: var(--bg); font-size: 13px; color: var(--ink-2); }
 .note.manual { border-left: 3px solid var(--pb); }
 .loading { margin: 12px 0; font-size: 13px; color: var(--ink-3); }
+
+/* 新しいデータが届いたときのバー */
+.update-bar { position: sticky; top: 0; z-index: 5; border-left-color: #2b8a5e; background: var(--surface); box-shadow: var(--shadow); }
+.notice-text { flex: 1; }
+.update-btn { padding: 6px 16px; border: 0; border-radius: 999px; background: #2b8a5e; color: #fff; font-weight: 700; cursor: pointer; }
+/* 読み込み中は一覧の部分を隠して高さだけ取っておく。
+   データが届いて締切欄・一覧が出たときに、タブやフッターが押し下げられて画面がずれないように */
+.results.is-loading { visibility: hidden; min-height: 100vh; }
+@media (max-width: 820px) {
+  /* 「最終更新 … 全N件」はスマホでは折り返すので、最初から 2 行目に置いて高さを変えない */
+  .header-side { flex-basis: 100%; }
+}
