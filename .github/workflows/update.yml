@@ -29,6 +29,10 @@ jobs:
         working-directory: scraper
         run: npm ci
 
+      - name: テスト（変化の判定・アプリ用データ）
+        working-directory: scraper
+        run: node test-changes.mjs
+
       - name: 取得
         working-directory: scraper
         run: node scrape.mjs

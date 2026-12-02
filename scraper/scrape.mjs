@@ -19,6 +19,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as cheerio from 'cheerio';
 import { writeAppData } from './build.mjs';
+import { diffChanges, mergeChangeLog } from './changes.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -27,6 +28,7 @@ const TOYS_PATH = path.join(DATA_DIR, 'toys.json');
 const META_PATH = path.join(DATA_DIR, 'meta.json');
 const RIDERS_PATH = path.join(ROOT, 'riders.json');
 const EXTRA_PATH = path.join(DATA_DIR, 'extra.json');
+const CHANGES_PATH = path.join(DATA_DIR, 'changes.json');
 
 const ORIGIN = 'https://toy.bandai.co.jp';
 const LIST_PATH = '/ja/series/rider/item/';
@@ -371,6 +373,7 @@ async function main() {
 
   // 2) 新規・変更をマージ
   const newIds = [];
+  const changes = []; // 今回見つかった変化（予約開始・再販・価格変更・発売日決定・延期）
   const result = new Map(byId);
   for (const it of listed.values()) {
     const old = byId.get(it.id);
@@ -389,7 +392,10 @@ async function main() {
       url: it.url,
     });
     if (!old) {
-      if (!isInitial) newIds.push(it.id);
+      if (!isInitial) {
+        newIds.push(it.id);
+        changes.push(...diffChanges(null, base, today));
+      }
       result.set(it.id, {
         ...base,
         age: null,
@@ -406,6 +412,7 @@ async function main() {
       const merged = { ...old, ...base };
       // 一覧に発売日が出ていなくても詳細で取れていたら残す
       if (!base.releaseDate && old.releaseDate) merged.releaseDate = old.releaseDate;
+      changes.push(...diffChanges(old, merged, today));
       if (changed.length && !(changed.length === 1 && changed[0] === 'releaseDate' && !base.releaseDate)) {
         merged.updatedAt = today;
         console.log(`  更新 ${it.id} ${it.name}: ${changed.join(', ')}`);
@@ -446,6 +453,7 @@ async function main() {
       updatedAt: old?.updatedAt ?? addedAt ?? today,
     };
     if (old && WATCHED.some((k) => JSON.stringify(old[k]) !== JSON.stringify(item[k]))) item.updatedAt = today;
+    if (old || !isInitial) changes.push(...diffChanges(old, item, today));
     result.set(raw.id, item);
   }
   // extra.json から消された手動追加分は取り除く
@@ -495,7 +503,12 @@ async function main() {
   try {
     prevToysJson = await fs.readFile(TOYS_PATH, 'utf8');
   } catch {}
+  let prevChanges = null;
+  try {
+    prevChanges = JSON.parse(await fs.readFile(CHANGES_PATH, 'utf8'));
+  } catch {}
   if (prevToysJson === toysJson) {
+    if (!prevChanges) await fs.writeFile(CHANGES_PATH, '[]\n');
     // アプリ用ファイルがない・古い形のときだけ作り直す（中身が同じなら書き換えない）
     if (await writeAppData(toys)) console.log('アプリ用データだけ作り直しました');
     console.log('変更なし。toys.json は書き換えません');
@@ -514,6 +527,10 @@ async function main() {
     unknownRiders,
   };
   await fs.writeFile(META_PATH, JSON.stringify(meta, null, 1) + '\n');
+  const log = mergeChangeLog(prevChanges || [], today, changes);
+  // 1 件 1 行（差分が見やすいように）
+  await fs.writeFile(CHANGES_PATH, `[\n${log.map((c) => JSON.stringify(c)).join(',\n')}\n]\n`);
+  if (changes.length) console.log(`変化: ${changes.length}件（${[...new Set(changes.map((c) => c.kind))].join(', ')}）`);
   await writeAppData(toys);
   console.log(`== 完了: 全${toys.length}件（新着${newIds.length}件）==`);
 }

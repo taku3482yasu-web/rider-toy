@@ -36,6 +36,12 @@
     <button type="button" class="update-btn" id="updateBtn">更新</button>
   </div>
 
+  <div class="notice wish-notice" id="wishNotice" hidden>
+    <span class="notice-text" id="wishNoticeText"></span>
+    <button type="button" class="link-btn" id="wishNoticeShow">見る</button>
+    <button type="button" class="icon-btn" id="wishNoticeClose" aria-label="閉じる">×</button>
+  </div>
+
   <div class="notice" id="notice" hidden>
     <span id="noticeText"></span>
     <button type="button" class="link-btn" id="noticeShow">見る</button>
@@ -101,6 +107,7 @@
     <section class="results is-loading">
       <nav class="tabs" id="tabs" aria-label="表示の切り替え">
         <button type="button" data-view="list">一覧</button>
+        <button type="button" data-view="news">お知らせ</button>
         <button type="button" data-view="calendar">カレンダー</button>
         <button type="button" data-view="wish">ほしいもの <span class="tab-count" id="wishCount"></span></button>
       </nav>

@@ -439,3 +439,29 @@ input:focus-visible, select:focus-visible, button:focus-visible {
   /* 「最終更新 … 全N件」はスマホでは折り返すので、最初から 2 行目に置いて高さを変えない */
   .header-side { flex-basis: 100%; }
 }
+
+/* ---------- お知らせ（何が変わったか） ---------- */
+.badge-change { color: #fff; }
+.c-start { background: #2b8a5e; }
+.c-resale { background: #d9480f; }
+.c-price { background: #1c7ed6; }
+.c-date { background: #5c5751; }
+.c-delay { background: #b8860b; }
+.news-wish, .news-day {
+  padding: 10px 12px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+}
+.news-wish { margin-bottom: 14px; border: 2px solid var(--accent); }
+.news-title { margin: 0 0 6px; font-size: 15px; display: flex; align-items: center; gap: 8px; }
+.news-title .day-today { margin: 0; }
+.ev-wish .ev-name::before { content: "♥ "; color: var(--accent); }
+.ev-gone { cursor: default; opacity: 0.7; }
+.wish-notice { border-left-color: var(--accent); }
+@media (max-width: 820px) {
+  .tabs button { font-size: 14px; padding: 8px 2px; }
+}
+@media (max-width: 820px) {
+  .tabs button { white-space: nowrap; font-size: 13px; }
+  .tab-count:not(:empty) { min-width: 16px; padding: 0 4px; margin-left: 1px; line-height: 16px; font-size: 10px; }
+}
+/* バッジが多いときは ♡ に重ならないよう折り返す */
+.badges { right: 44px; flex-wrap: wrap; }

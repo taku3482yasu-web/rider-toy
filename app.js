@@ -22,7 +22,18 @@ const OTHER_RIDER = '_other';
 const NEW_DAYS = 7;
 const SEEN_KEY = 'riderToy.seenIds';
 const WISH_KEY = 'riderToy.wish';
-const VIEWS = ['list', 'calendar', 'wish'];
+const VIEWS = ['list', 'news', 'calendar', 'wish'];
+const CHANGES_SEEN_KEY = 'riderToy.changesSeen'; // お知らせをどこまで見たか（日付）
+const BADGE_DAYS = 14; // カードに「再販」「延期」などのバッジを出す日数
+// 変化の種類（scraper/changes.mjs と同じ）。[ラベル, CSS クラス]
+const CHANGE = {
+  start: ['予約開始', 'c-start'],
+  resale: ['再販', 'c-resale'],
+  price: ['価格変更', 'c-price'],
+  date: ['発売日決定', 'c-date'],
+  delay: ['延期', 'c-delay'],
+  early: ['発売日変更', 'c-date'],
+};
 const WEEK = ['日', '月', '火', '水', '木', '金', '土'];
 
 const PLACEHOLDER =
@@ -68,6 +79,8 @@ let wish = new Set(); // ほしいものリスト（商品 ID）
 const details = new Map(); // 作品キー -> Promise<{ id: 説明文・全画像など }>（詳細を開いたときに読む）
 let searchText = null; // id -> 説明文・セット内容（小文字）。検索欄に文字が入ったときだけ読む
 let searchLoading = null;
+let changes = []; // data/changes.json（新しい順）
+let latestChange = new Map(); // id -> 直近 BADGE_DAYS 日の最新の変化（カードのバッジ用）
 
 const state = {
   q: '',
@@ -348,6 +361,7 @@ function cardHtml(t) {
         <div class="badges">
           ${isNew(t) ? '<span class="badge badge-new">NEW</span>' : ''}
           ${t.isPremiumBandai ? '<span class="badge badge-pb">プレバン</span>' : ''}
+          ${changeBadge(t)}
         </div>
         ${favBtn(t, 'fav-card')}
       </div>
@@ -360,6 +374,67 @@ function cardHtml(t) {
         <span class="tag tag-${esc(t.category)}">${esc(cat)}</span>
       </div>
     </article>`;
+}
+
+function changeBadge(t) {
+  const c = latestChange.get(t.id);
+  return c ? `<span class="badge badge-change ${CHANGE[c.kind][1]}">${CHANGE[c.kind][0]}</span>` : '';
+}
+
+// 変化の説明文（例「発売日が 2027年1月24日 → 2027年2月28日 に延期」）
+function changeText(c) {
+  const d = (v) => (v ? fmtDate(v) : '');
+  switch (c.kind) {
+    case 'start':
+      return c.to ? `${d(c.to)}から予約受付中` : '予約受付中になりました';
+    case 'resale':
+      return c.to ? `${d(c.to)}から再び予約受付中` : '再び予約受付中になりました';
+    case 'price':
+      return c.from == null ? `価格が ${fmtPrice(c.to)} に決定` : `${fmtPrice(c.from)} → ${fmtPrice(c.to)}`;
+    case 'date':
+      return `発売日が ${d(c.to)} に決定`;
+    case 'delay':
+      return `発売日が ${d(c.from)} → ${d(c.to)} に延期`;
+    case 'early':
+      return `発売日が ${d(c.from)} → ${d(c.to)} に変更`;
+    default:
+      return '';
+  }
+}
+
+function newsRow(c) {
+  const t = toys.find((x) => x.id === c.id);
+  const [label, cls] = CHANGE[c.kind];
+  const body = `
+      <span class="ev-kind ${cls}">${label}</span>
+      <span class="ev-name">${esc(t?.name ?? c.name)}<small>${esc(changeText(c))}${t ? ` ・ ${esc(riderLabel(riderKey(t), t.riderName))}` : ''}</small></span>`;
+  if (!t) return `<li class="ev ev-gone"><img src="${PLACEHOLDER}" alt="" width="44" height="44">${body}</li>`;
+  return `
+    <li class="ev${wish.has(t.id) ? ' ev-wish' : ''}" data-id="${esc(t.id)}" tabindex="0" role="button" aria-label="${esc(t.name)}の詳細">
+      ${thumbImg(t, 44)}${body}
+      ${favBtn(t, 'fav-mini')}
+    </li>`;
+}
+
+// お知らせ: 予約開始・再販・価格変更・発売日決定・延期を日付ごとに（ほしいものの分は上にまとめる）
+function renderNews() {
+  const list = changes.filter((c) => CHANGE[c.kind]);
+  els.count.textContent = list.length ? `直近60日 ・ ${list.length}件` : '';
+  if (!list.length) {
+    return '<p class="empty">まだお知らせはありません。<br>予約開始・再販・価格変更・発売日の決定や延期があると、ここに出ます。</p>';
+  }
+  const mine = list.filter((c) => wish.has(c.id)).slice(0, 20);
+  const byDate = new Map();
+  for (const c of list) {
+    if (!byDate.has(c.date)) byDate.set(c.date, []);
+    byDate.get(c.date).push(c);
+  }
+  const dayTitle = (d) => `${Number(d.slice(5, 7))}/${Number(d.slice(8))}（${weekday(d)}）${d === TODAY ? '<span class="day-today">今日</span>' : ''}`;
+  return `
+    ${mine.length ? `<section class="news-wish"><h2 class="news-title">♥ ほしいものの変化</h2><ul class="day-list">${mine.map(newsRow).join('')}</ul></section>` : ''}
+    <div class="agenda">${[...byDate]
+      .map(([d, cs]) => `<section class="news-day"><h2 class="news-title">${dayTitle(d)}</h2><ul class="day-list">${cs.map(newsRow).join('')}</ul></section>`)
+      .join('')}</div>`;
 }
 
 // 2) 予約締切が近いプレバン商品（絞り込みは反映する）
@@ -605,6 +680,10 @@ function render() {
   if (state.view === 'wish') {
     els.count.textContent = '';
     els.list.innerHTML = renderWish(items);
+    return;
+  }
+  if (state.view === 'news') {
+    els.list.innerHTML = renderNews();
     return;
   }
 
@@ -933,6 +1012,13 @@ function bindEvents() {
   });
 
   $('#noticeClose').addEventListener('click', () => (els.notice.hidden = true));
+  $('#wishNoticeClose').addEventListener('click', () => ($('#wishNotice').hidden = true));
+  $('#wishNoticeShow').addEventListener('click', () => {
+    $('#wishNotice').hidden = true;
+    state.view = 'news';
+    showFreshOnly = false;
+    update();
+  });
   $('#noticeShow').addEventListener('click', () => {
     showFreshOnly = true;
     state.view = 'list';
@@ -962,6 +1048,24 @@ function checkFresh() {
     }
   }
   storageSet(SEEN_KEY, JSON.stringify(ids));
+}
+
+// ---------- ほしいものの変化 ----------
+// 前に開いたとき以降の変化のうち、ほしいものの分があれば上部に出す（いちばん上・ほかのお知らせより優先）
+function checkWishChanges() {
+  const seen = storageGet(CHANGES_SEEN_KEY);
+  const latest = changes[0]?.date;
+  if (!latest) return;
+  if (seen) {
+    const mine = changes.filter((c) => c.date > seen && wish.has(c.id) && CHANGE[c.kind]);
+    if (mine.length) {
+      const c = mine[0];
+      const t = toys.find((x) => x.id === c.id);
+      $('#wishNoticeText').textContent = `ほしいものに変化：${t?.name ?? c.name} ${CHANGE[c.kind][0]}${mine.length > 1 ? ` ほか${mine.length - 1}件` : ''}`;
+      $('#wishNotice').hidden = false;
+    }
+  }
+  storageSet(CHANGES_SEEN_KEY, latest);
 }
 
 // ---------- アプリ化（PWA） ----------
@@ -1028,10 +1132,19 @@ function setupApp() {
 // fresh: 「新しい情報があります」バーを押したとき。キャッシュではなくネットの最新を取る
 async function loadData(fresh = false) {
   const q = fresh ? '?fresh=1' : '';
-  const [toysRes, metaRes] = await Promise.all([
+  const [toysRes, metaRes, changesRes] = await Promise.all([
     fetch(`data/list.json${q}`),
     fetch(`data/meta.json${q}`).catch(() => null),
+    fetch(`data/changes.json${q}`).catch(() => null),
   ]);
+  try {
+    changes = changesRes && changesRes.ok ? await changesRes.json() : [];
+  } catch {
+    changes = [];
+  }
+  const since = new Date(Date.parse(TODAY) - BADGE_DAYS * 86400000).toISOString().slice(0, 10);
+  latestChange = new Map();
+  for (const c of changes) if (c.date > since && CHANGE[c.kind] && !latestChange.has(c.id)) latestChange.set(c.id, c);
   if (!toysRes.ok) throw new Error('データを読み込めませんでした');
   toys = await toysRes.json();
   const meta = metaRes && metaRes.ok ? await metaRes.json() : null;
@@ -1056,6 +1169,7 @@ function setupUpdateBar() {
       await loadData(true);
       buildChips();
       checkFresh();
+      checkWishChanges();
       renderControls();
       render();
     } catch (err) {
@@ -1083,6 +1197,7 @@ async function main() {
     buildChips();
     bindEvents();
     checkFresh();
+    checkWishChanges();
     update();
   } catch (err) {
     console.error(err);
