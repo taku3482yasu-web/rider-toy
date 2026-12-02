@@ -322,8 +322,94 @@ function loadOwn() {
   }
 }
 function toggleOwn(id) {
-  own.has(id) ? own.delete(id) : own.add(id);
+  if (own.has(id)) {
+    own.delete(id);
+    buys.delete(id);
+  } else {
+    own.add(id);
+    // 買った記録: とりあえず定価と今日の日付で作る（詳細画面で直せる）
+    if (!buys.has(id)) buys.set(id, { price: toys.find((t) => t.id === id)?.price ?? null, date: TODAY });
+  }
   storageSet(OWN_KEY, JSON.stringify([...own]));
+  saveBuys();
+}
+
+// ---------- 買った値段と日付 ----------
+// id -> { price: 円 | null, date: 'YYYY-MM-DD' | '' }。持ってる（✓）の商品だけ持つ
+const BUY_KEY = 'riderToy.buys';
+let buys = new Map();
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+function cleanBuy(v) {
+  const price = Number.isFinite(Number(v?.price)) && v?.price !== '' && v?.price != null ? Math.max(0, Math.round(Number(v.price))) : null;
+  const date = DATE_RE.test(v?.date || '') ? v.date : '';
+  return { price, date };
+}
+function loadBuys() {
+  try {
+    const obj = JSON.parse(storageGet(BUY_KEY) || '{}');
+    buys = new Map(Object.entries(obj && typeof obj === 'object' ? obj : {}).map(([id, v]) => [String(id), cleanBuy(v)]));
+  } catch {
+    buys = new Map();
+  }
+}
+function saveBuys() {
+  storageSet(BUY_KEY, JSON.stringify(Object.fromEntries(buys)));
+}
+
+function buyBoxHtml(t) {
+  if (!own.has(t.id)) return '<div id="buyBox"></div>';
+  const b = buys.get(t.id) || { price: null, date: '' };
+  return `
+    <div id="buyBox" class="buy-box">
+      <h3 class="sub">買った記録</h3>
+      <div class="buy-fields">
+        <label><span>値段</span><input type="number" inputmode="numeric" min="0" step="1" data-buy-price="${esc(t.id)}" value="${b.price ?? ''}" placeholder="${t.price ?? ''}">円</label>
+        <label><span>買った日</span><input type="date" data-buy-date="${esc(t.id)}" value="${esc(b.date)}" max="${TODAY}"></label>
+      </div>
+      <p class="help-note">✓ を付けた日と定価が入っています。実際の値段・日付に直すと「使ったお金」に反映されます。</p>
+    </div>`;
+}
+
+// 使ったお金: 買った記録（値段と日付があるもの）を月・年ごとに
+function spendStats() {
+  const rows = [...buys].filter(([id, b]) => own.has(id) && b.price != null && b.date);
+  const byMonth = new Map();
+  const byYear = new Map();
+  for (const [, b] of rows) {
+    byMonth.set(b.date.slice(0, 7), (byMonth.get(b.date.slice(0, 7)) || 0) + b.price);
+    byYear.set(b.date.slice(0, 4), (byYear.get(b.date.slice(0, 4)) || 0) + b.price);
+  }
+  const missing = [...own].filter((id) => {
+    const b = buys.get(id);
+    return !b || b.price == null || !b.date;
+  }).length;
+  return { rows, byMonth, byYear, missing, total: rows.reduce((n, [, b]) => n + b.price, 0) };
+}
+
+function renderSpend() {
+  if (!own.size) return '';
+  const { rows, byMonth, byYear, missing, total } = spendStats();
+  const ym = TODAY.slice(0, 7);
+  const months = Array.from({ length: 12 }, (_, i) => shiftMonth(ym, i - 11));
+  const max = Math.max(1, ...months.map((m) => byMonth.get(m) || 0));
+  const yen = (n) => `${n.toLocaleString('ja-JP')}円`;
+  return `
+    <section class="spend">
+      <h2 class="news-title">使ったお金 <small>持ってる ✓ の買った記録から</small></h2>
+      <div class="wish-sum spend-sum">
+        <p><span class="sum-label">今月</span><strong>${yen(byMonth.get(ym) || 0)}</strong></p>
+        <p><span class="sum-label">今年</span><strong>${yen(byYear.get(TODAY.slice(0, 4)) || 0)}</strong></p>
+        <p><span class="sum-label">ぜんぶ</span><strong>${yen(total)}</strong><small>${rows.length}件</small></p>
+      </div>
+      <div class="spend-chart" role="img" aria-label="この 12 か月の月ごとの金額">${months
+        .map((m) => {
+          const v = byMonth.get(m) || 0;
+          return `<div class="spend-col${m === ym ? ' now' : ''}" title="${fmtMonth(m)} ${yen(v)}"><span class="spend-val">${v ? (v >= 10000 ? `${Math.round(v / 1000) / 10}万` : v.toLocaleString('ja-JP')) : ''}</span><span class="spend-bar" style="height:${Math.round((v / max) * 100)}%"></span><span class="spend-m">${Number(m.slice(5))}月</span></div>`;
+        })
+        .join('')}</div>
+      ${byYear.size > 1 ? `<p class="spend-years">${[...byYear].sort((a, b) => b[0].localeCompare(a[0])).map(([y, v]) => `${y}年 ${yen(v)}`).join(' ・ ')}</p>` : ''}
+      ${missing ? `<p class="help-note">値段か日付がない持ってる物 ${missing}件は入っていません（詳細画面の「買った記録」で入れられます）。</p>` : ''}
+    </section>`;
 }
 function ownBtn(t, extraClass = '') {
   const on = own.has(t.id);
@@ -681,7 +767,7 @@ function renderCollection() {
 
 // 1) ほしいもの: これから発売・予約受付中のものを日付が近い順 → 発売済みは後ろに新しい順
 function renderWish(items) {
-  return renderCollection() + renderWishList(items);
+  return renderCollection() + renderSpend() + renderWishList(items);
 }
 function renderWishList(items) {
   if (!wish.size) {
@@ -960,6 +1046,7 @@ function showDetail(base, more) {
     }
     ${t.note ? `<p class="note">${esc(t.note)}</p>` : ''}
     ${t.source === 'manual' ? '<p class="note manual">公式おもちゃサイトには載っていない商品です。ニュース記事などをもとに手で追加しました。</p>' : ''}
+    ${buyBoxHtml(t)}
     <div class="detail-buttons">
       <button type="button" class="sub-btn" data-share="${esc(t.id)}">↗ 共有</button>
       ${icsEvents(t).length ? `<button type="button" class="sub-btn" data-ics="${esc(t.id)}">📅 カレンダーに追加</button>` : ''}
@@ -1235,6 +1322,12 @@ function syncOwn(id) {
   });
   if (state.view === 'wish') render();
   checkDeadlineSoon();
+  // 詳細を開いていたら「買った記録」欄を出す・消す
+  const box = els.detail.open && openId === id ? $('#buyBox') : null;
+  if (box) {
+    const t = toys.find((x) => x.id === id);
+    if (t) box.outerHTML = buyBoxHtml(t);
+  }
 }
 
 // ♡ を押したとき: 一覧を作り直さず（スクロール位置や読み込んだ分を保ったまま）ボタンだけ切り替える
@@ -1406,6 +1499,16 @@ function bindEvents() {
     true
   );
 
+  // 買った記録の入力（変えたらすぐ保存）
+  els.detail.addEventListener('change', (e) => {
+    const el = e.target;
+    const id = el.dataset.buyPrice || el.dataset.buyDate;
+    if (!id || !own.has(id)) return;
+    const cur = buys.get(id) || { price: null, date: '' };
+    buys.set(id, cleanBuy(el.dataset.buyPrice ? { ...cur, price: el.value } : { ...cur, date: el.value }));
+    saveBuys();
+    if (state.view === 'wish') render();
+  });
   els.detail.addEventListener('click', (e) => {
     if (e.target === els.detail || e.target.closest('[data-close]')) closeDetail();
     const fav = e.target.closest('[data-fav]');
@@ -1490,7 +1593,7 @@ const ID_RE = /^[\w-]{1,32}$/;
 const cleanIds = (arr) => [...new Set((arr || []).map(String).filter((id) => ID_RE.test(id)))];
 
 function exportText() {
-  return JSON.stringify({ app: 'rider-toy', v: 1, wish: [...wish], own: [...own] });
+  return JSON.stringify({ app: 'rider-toy', v: 2, wish: [...wish], own: [...own], buys: Object.fromEntries(buys) });
 }
 function wishShareUrl() {
   return `${SITE_URL}?wish=${[...wish].map(encodeURIComponent).join(',')}`;
@@ -1501,7 +1604,11 @@ function parseImport(text) {
   if (!t) return null;
   try {
     const o = JSON.parse(t);
-    if (o && typeof o === 'object' && (Array.isArray(o.wish) || Array.isArray(o.own))) return { wish: cleanIds(o.wish), own: cleanIds(o.own) };
+    if (o && typeof o === 'object' && (Array.isArray(o.wish) || Array.isArray(o.own))) {
+      const b = o.buys && typeof o.buys === 'object' ? o.buys : {};
+      const ownIds = cleanIds(o.own);
+      return { wish: cleanIds(o.wish), own: ownIds, buys: Object.fromEntries(ownIds.filter((id) => b[id]).map((id) => [id, cleanBuy(b[id])])) };
+    }
   } catch {}
   const m = /[?&]wish=([^&#\s]*)/.exec(t);
   const list = (m ? decodeURIComponent(m[1]) : t).split(/[\s,]+/);
@@ -1514,8 +1621,11 @@ function mergeLists(data) {
   const before = wish.size + own.size;
   data.wish.forEach((id) => wish.add(id));
   data.own.forEach((id) => own.add(id));
+  // 買った記録は、こちらにまだない分だけ足す（今ある記録は上書きしない）
+  for (const [id, b] of Object.entries(data.buys || {})) if (!buys.has(id)) buys.set(id, b);
   storageSet(WISH_KEY, JSON.stringify([...wish]));
   storageSet(OWN_KEY, JSON.stringify([...own]));
+  saveBuys();
   return wish.size + own.size - before;
 }
 
@@ -1772,6 +1882,7 @@ async function main() {
     readQuery();
     loadWish();
     loadOwn();
+    loadBuys();
     buildChips();
     bindEvents();
     checkFresh();

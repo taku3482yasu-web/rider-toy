@@ -586,3 +586,27 @@ input:focus-visible, select:focus-visible, button:focus-visible {
 .viewer-count { top: calc(18px + env(safe-area-inset-top)); }
 .viewer-count:empty { display: none; }
 .viewer-hint { bottom: calc(16px + env(safe-area-inset-bottom)); opacity: 0.8; }
+
+/* ---------- 買った記録・使ったお金 ---------- */
+.buy-box { margin-top: 16px; padding: 4px 14px 10px; border-radius: 10px; background: var(--bg); border-left: 3px solid #2b8a5e; }
+.buy-box .sub { margin-top: 10px; }
+.buy-fields { display: flex; flex-wrap: wrap; gap: 8px 16px; }
+.buy-fields label { display: flex; align-items: center; gap: 6px; font-size: 14px; }
+.buy-fields label span { font-size: 12px; font-weight: 700; color: var(--ink-2); }
+.buy-fields input {
+  width: 120px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface);
+}
+.buy-fields input[type="date"] { width: 150px; }
+.spend {
+  margin-bottom: 16px; padding: 10px 14px; background: var(--surface);
+  border: 1px solid var(--line); border-radius: var(--radius);
+}
+.spend .news-title small { font-size: 11px; font-weight: 500; color: var(--ink-3); }
+.spend-sum { padding: 0; border: 0; margin: 0 0 8px; }
+.spend-chart { display: flex; align-items: flex-end; gap: 3px; height: 120px; padding-top: 14px; }
+.spend-col { flex: 1; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; min-width: 0; }
+.spend-bar { width: 70%; min-height: 1px; border-radius: 3px 3px 0 0; background: #2b8a5e; opacity: 0.55; }
+.spend-col.now .spend-bar { opacity: 1; }
+.spend-val { font-size: 9px; color: var(--ink-2); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.spend-m { font-size: 10px; color: var(--ink-3); margin-top: 2px; }
+.spend-years { margin: 8px 0 0; font-size: 13px; color: var(--ink-2); }
