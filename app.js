@@ -66,6 +66,7 @@ const els = {
   tabs: $('#tabs'),
   wishCount: $('#wishCount'),
   deadline: $('#deadline'),
+  soon: $('#soon'),
   monthNav: $('#monthNav'),
   sortBox: $('#sortBox'),
 };
@@ -609,6 +610,49 @@ function renderNews() {
       .join('')}</div>`;
 }
 
+// 今週・来週の発売（月曜はじまり。絞り込みは反映する。ほしいものを先に）
+const addDays = (iso, n) => new Date(Date.parse(iso) + n * 86400000).toISOString().slice(0, 10);
+function soonWeeks() {
+  const dow = new Date(`${TODAY}T00:00:00Z`).getUTCDay();
+  const mon = addDays(TODAY, -((dow + 6) % 7));
+  return { mon, sun: addDays(mon, 6), nextMon: addDays(mon, 7), nextSun: addDays(mon, 13) };
+}
+function renderSoon(items) {
+  const w = soonWeeks();
+  const list = items.filter((t) => t.releaseDate && t.releaseDate >= w.mon && t.releaseDate <= w.nextSun);
+  if (state.view !== 'list' || showFreshOnly || !list.length) {
+    els.soon.hidden = true;
+    return;
+  }
+  const byWish = (a, b) => Number(wish.has(b.id)) - Number(wish.has(a.id)) || a.releaseDate.localeCompare(b.releaseDate);
+  const thisWeek = list.filter((t) => t.releaseDate <= w.sun).sort(byWish);
+  const nextWeek = list.filter((t) => t.releaseDate > w.sun).sort(byWish);
+  const md = (iso) => `${Number(iso.slice(5, 7))}/${Number(iso.slice(8))}`;
+  const item = (t) => {
+    const n = daysUntil(t.releaseDate);
+    const left = n < 0 ? '発売済み' : n === 0 ? '今日発売' : n === 1 ? 'あした発売' : `あと${n}日`;
+    return `
+      <article class="dl-item${wish.has(t.id) ? ' is-wish' : ''}${n === 0 ? ' urgent' : ''}" data-id="${esc(t.id)}" tabindex="0" role="button" aria-label="${esc(t.name)}の詳細">
+        ${thumbImg(t, 64)}
+        <div class="dl-body">
+          <p class="dl-left">${md(t.releaseDate)}(${weekday(t.releaseDate)}) ${left}</p>
+          <p class="dl-name">${esc(t.name)}</p>
+          <p class="dl-meta">${esc(fmtPrice(t.price))}${own.has(t.id) ? ' ・ ✓持ってる' : ''}</p>
+        </div>
+        ${favBtn(t, 'fav-mini')}
+      </article>`;
+  };
+  const label = (text, n, range) => `<p class="soon-label"><strong>${text}</strong>${n}件<small>${range}</small></p>`;
+  const mine = list.filter((t) => wish.has(t.id)).length;
+  els.soon.hidden = false;
+  els.soon.innerHTML = `
+    <h2 class="deadline-title">今週・来週の発売 <small>${list.length}件${mine ? ` ・ ほしいもの ${mine}件` : ''}</small></h2>
+    <div class="deadline-row">
+      ${thisWeek.length ? label('今週', thisWeek.length, `${md(w.mon)}〜${md(w.sun)}`) + thisWeek.map(item).join('') : ''}
+      ${nextWeek.length ? label('来週', nextWeek.length, `${md(w.nextMon)}〜${md(w.nextSun)}`) + nextWeek.map(item).join('') : ''}
+    </div>`;
+}
+
 // 2) 予約締切が近いプレバン商品（絞り込みは反映する）
 function renderDeadline(items) {
   const open = items.filter(isOpenPreorder).sort((a, b) => a.preorderEnd.localeCompare(b.preorderEnd));
@@ -984,6 +1028,7 @@ function render() {
   feedObserver?.disconnect();
   feed = null;
   els.wishCount.textContent = wish.size ? String(wish.size) : '';
+  renderSoon(items);
   renderDeadline(items);
 
   if (state.view === 'calendar') {
@@ -1507,6 +1552,7 @@ function syncFav(id) {
     b.setAttribute('aria-label', label);
   });
   els.wishCount.textContent = wish.size ? String(wish.size) : '';
+  els.soon.querySelectorAll(`[data-id="${CSS.escape(id)}"]`).forEach((e) => e.classList.toggle('is-wish', on));
   if (state.view === 'wish') render();
   if (toys.length) checkDeadlineSoon();
 }
@@ -1630,7 +1676,7 @@ function bindEvents() {
       openDetail(e.target.dataset.id);
     }
   };
-  for (const box of [els.list, els.deadline]) {
+  for (const box of [els.list, els.soon, els.deadline]) {
     box.addEventListener('click', onItemClick);
     box.addEventListener('keydown', onItemKey);
   }

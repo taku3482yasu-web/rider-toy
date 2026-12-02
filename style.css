@@ -679,3 +679,15 @@ input:focus-visible, select:focus-visible, button:focus-visible {
 .history time { color: var(--ink-2); font-variant-numeric: tabular-nums; white-space: nowrap; font-size: 12px; }
 .history .ev-kind { justify-self: start; }
 .history-text { min-width: 0; color: var(--ink-2); font-size: 12px; }
+
+/* ---------- 今週・来週の発売 ---------- */
+.soon { border-left-color: var(--ink-2); }
+.soon .dl-left { color: var(--ink); }
+.soon .dl-item.urgent .dl-left { color: var(--accent); }
+.soon .dl-item.is-wish { border-color: var(--accent); background: var(--accent-soft); }
+.soon-label {
+  flex: 0 0 auto; align-self: stretch; display: flex; flex-direction: column; justify-content: center; align-items: center;
+  margin: 0; padding: 0 6px; font-size: 11px; color: var(--ink-3); text-align: center; scroll-snap-align: start;
+}
+.soon-label strong { font-size: 15px; color: var(--ink); }
+.soon-label small { font-size: 10px; white-space: nowrap; }
