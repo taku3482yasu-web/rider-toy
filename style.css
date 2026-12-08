@@ -753,3 +753,28 @@ input:focus-visible, select:focus-visible, button:focus-visible {
 :root[data-theme="dark"] .k-release { background: #57524c; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .k-release { background: #57524c; } }
 .theme-seg { flex-wrap: wrap; }
+
+/* ---------- どれで買った？（セット・別の売り方） ---------- */
+.buy-how { width: min(560px, calc(100vw - 24px)); }
+.bh-list { display: flex; flex-direction: column; gap: 8px; }
+.bh-item {
+  display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px;
+  border: 1px solid var(--line); border-radius: 12px; background: var(--bg);
+  color: inherit; font: inherit; text-align: left; cursor: pointer;
+}
+.bh-item:hover:not(:disabled) { border-color: var(--ink-3); }
+.bh-item:disabled { opacity: 0.55; cursor: default; }
+.bh-item img { width: 56px; height: 56px; flex: none; object-fit: contain; background: #fff; border-radius: 8px; }
+.bh-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.bh-name { font-weight: 700; font-size: 14px; line-height: 1.4; }
+.bh-meta { font-size: 12px; color: var(--ink-2); line-height: 1.4; }
+.bh-go { font-size: 20px; color: var(--ink-3); }
+.bh-check input { width: 20px; height: 20px; flex: none; accent-color: #2b8a5e; }
+.bh-main { background: #2b8a5e; border-color: #2b8a5e; color: #fff; }
+.via-note { margin: 0 0 8px; }
+.link-btn { padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-weight: 700; text-decoration: underline; cursor: pointer; }
+.toast {
+  position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 100;
+  max-width: 90vw; padding: 10px 16px; border-radius: 999px; background: #222; color: #fff; font-size: 14px; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
+}
+.toast[hidden] { display: none; }

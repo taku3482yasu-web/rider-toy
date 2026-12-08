@@ -218,5 +218,13 @@
  },
  "ignorePb": [],
  "links": {},
- "unlinks": {}
+ "unlinks": {},
+ "_sets_説明": "セット商品の中身（scraper/build.mjs の buildSets が商品名とセット内容から自動で結ぶ）の手直し。sets = 足す { セットID: [単品ID] }、unsets = 外す（同じ形）、notAlts = 「同じ商品の別の売り方」のまとまりから外す商品ID",
+ "sets": {},
+ "unsets": {
+  "10854": [
+   "10366"
+  ]
+ },
+ "notAlts": []
 }

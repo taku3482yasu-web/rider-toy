@@ -96,8 +96,118 @@ export function buildLinks(toys, { links = {}, unlinks = {} } = {}) {
   return out;
 }
 
+// ---------- セット商品の中身・同じ商品の別の売り方 ----------
+// parts: セット商品に入っている単品の ID（✓ を「このセットで買った」にすると中身にも ✓ が付く）
+// alts:  同じおもちゃの別の売り方（SUPER BEST 版・プレバン版・2次発送など）。どれで買ったかを選べるようにする
+// どちらも一覧（list.json）に入れる（✓ を押したときにすぐ要るため）。
+// 間違いは data/extra.json の sets（足す）/ unsets（外す）: { セットID: [単品ID, …] }、
+// alts の間違いは notAlts: [商品ID, …]（その商品を別の売り方のまとまりから外す）
+const SET_NAME = /セット|[&＆]|付き|同梱|パック/;
+// 商品の系統。CSM（大人向け）と PREMIUM DX は DX と別物なので混ぜない
+const lineOf = (name) => (/CSM|COMPLETESELECTION/i.test(norm(name)) ? 'csm' : /PREMIUMDX/i.test(norm(name)) ? 'premium' : 'dx');
+// 名前から「どのおもちゃか」の部分を取り出す。「SUPER BEST 変身ベルト DXデンオウベルト」→「デンオウベルト」
+export function toyKey(name) {
+  return norm(name)
+    .replace(/【[^】]*】/g, '')
+    .replace(/ver\.?20th|ver\.?\d+周年/gi, '')
+    .replace(/^(SUPERBEST|PREMIUMDX|DX|CSM|変身ベルト|COMPLETESELECTIONMODIFICATION)+/i, '')
+    .replace(/^(SUPERBEST|PREMIUMDX|DX|CSM|変身ベルト)+/i, '')
+    // 末尾のカッコは CSM の別名表記（「（CSMオーズドライバー）」）だけ外す。「（シルバー）」などは別の商品
+    .replace(/\((CSM|コンプリート)[^()]*(\([^)]*\))?[^()]*\)$/i, '');
+}
+// セット名の中に単品の名前が「区切りから区切りまで」出てくるか。
+// 「メモリアルバイスタンプ…」の中の「バイスタンプ…」や「ディスプレイ台座用…」の中の「ディスプレイ台座」は数えない
+const BEFORE = /(^|[&・(（]|DX|変身ベルト|SUPERBEST|CSM|版)$/i;
+const AFTER = /^($|[&・(（【]|セット|ver)/i;
+function nameHas(name, key) {
+  // 空白を消した文字列で探し、もとの空白の位置も区切りとして扱う
+  const n = (name || '').normalize('NFKC').replace(/[‐－―−]/g, '-').replace(/【[^】]*】/g, '');
+  let flat = ''; const gap = new Set();
+  for (const ch of n) { if (/[\s・･]/.test(ch)) gap.add(flat.length); else flat += ch; }
+  for (let i = flat.indexOf(key); i >= 0; i = flat.indexOf(key, i + 1)) {
+    const j = i + key.length;
+    if ((gap.has(i) || BEFORE.test(flat.slice(0, i))) && (gap.has(j) || AFTER.test(flat.slice(j)))) return true;
+  }
+  return false;
+}
+// セット内容の 1 行から名前の部分を取り出す。「変身ベルト DXマイスドライバー…1」→「マイスドライバー」
+export function contentKey(line) {
+  return toyKey(
+    norm(line)
+      .replace(/(…+|\.{2,}|・{2,}|x|×)\s*[\d一二三四五六七八九十]+(個|枚|本|種|点|式|セット)?(各\d+枚)?$/i, '')
+      .replace(/[…\.]+$/, '')
+  ).replace(/(本体|一式)$/, '');
+}
+const isSetName = (name) => SET_NAME.test(norm(name));
+const isSB = (name) => /SUPERBEST/i.test(norm(name));
+
+export function buildSets(toys, { sets = {}, unsets = {}, notAlts = [] } = {}) {
+  const ids = new Set(toys.map((t) => t.id));
+  const byId = new Map(toys.map((t) => [t.id, t]));
+  const notAlt = new Set(notAlts);
+  // 同じ系統で同じ名前のものを 1 つのまとまりに
+  const groups = new Map();
+  for (const t of toys) {
+    if (isSetName(t.name)) continue;
+    const k = toyKey(t.name);
+    if (k.length < 4) continue;
+    const g = `${lineOf(t.name)}:${k}`;
+    if (!groups.has(g)) groups.set(g, []);
+    groups.get(g).push(t);
+  }
+  const out = new Map();
+  const put = (id, key, val) => out.set(id, { ...out.get(id), [key]: val });
+  for (const list of groups.values()) {
+    const g = list.filter((t) => !notAlt.has(t.id));
+    if (g.length < 2) continue;
+    for (const t of g) put(t.id, 'alts', g.filter((x) => x !== t).map((x) => x.id));
+  }
+  // まとまりから 1 つ選ぶ: セットと同じく SUPER BEST かどうか → 公式サイトの商品（pb でない）→ 【2次】などが付かない物 → 新しい物
+  const pickOne = (cands, set) =>
+    [...cands].sort((a, b) =>
+      (isSB(b.name) === isSB(set.name)) - (isSB(a.name) === isSB(set.name)) ||
+      a.id.startsWith('pb') - b.id.startsWith('pb') ||
+      /【/.test(a.name) - /【/.test(b.name) ||
+      String(b.id).localeCompare(String(a.id), 'en', { numeric: true }))[0];
+
+  const parts = new Map();
+  for (const s of toys) {
+    const line = lineOf(s.name);
+    const own = toyKey(s.name);
+    const keys = new Set((s.contents || []).map(contentKey).filter((k) => k.length >= 5));
+    const setName = isSetName(s.name);
+    const hits = new Map(); // key -> 候補の商品
+    for (const [g, list] of groups) {
+      const [gl, k] = [g.slice(0, g.indexOf(':')), g.slice(g.indexOf(':') + 1)];
+      if (k.length < 5 || k === own) continue;
+      if (gl !== line && !(line === 'premium' && gl === 'dx')) continue;
+      if (keys.has(k) || (setName && nameHas(s.name, k))) hits.set(k, list.filter((t) => t.id !== s.id));
+    }
+    // 値段がセット以上の物は中身ではない
+    for (const [k, list] of hits) {
+      const ok = list.filter((p) => !(p.price && s.price && p.price >= s.price));
+      if (ok.length) hits.set(k, ok); else hits.delete(k);
+    }
+    // 「DXガヴ」と「DXガヴver.」のように、長い名前に含まれる短い名前は外す
+    const ks = [...hits.keys()];
+    for (const k of ks) if (ks.some((o) => o !== k && o.includes(k))) hits.delete(k);
+    // セットらしい名前でない商品は、2 つ以上見つかったときだけ（単品の付属品を中身と取り違えないように）
+    if (!setName && hits.size < 2) continue;
+    if (hits.size) parts.set(s.id, new Set([...hits.values()].map((list) => pickOne(list, s).id)));
+  }
+  for (const [id, list] of Object.entries(sets)) {
+    if (!ids.has(id)) continue;
+    if (!parts.has(id)) parts.set(id, new Set());
+    for (const p of list) if (ids.has(p) && p !== id) parts.get(id).add(p);
+  }
+  for (const [id, list] of Object.entries(unsets)) for (const p of list) parts.get(id)?.delete(p);
+  for (const [id, set] of parts) if (set.size) put(id, 'parts', [...set].filter((p) => byId.has(p)));
+  return out;
+}
+
 export function buildAppData(toys, extra = {}) {
-  const list = toys.map(listItem);
+  const setInfo = buildSets(toys, extra);
+  const list = toys.map((t) => ({ ...listItem(t), ...setInfo.get(t.id) }));
   const details = {};
   const search = {};
   const links = buildLinks(toys, extra);

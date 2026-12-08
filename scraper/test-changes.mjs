@@ -125,6 +125,32 @@ assert.equal(ln.get('21'), undefined);
 assert.deepEqual(buildLinks([belt, cap, other], { links: { 21: ['10'] }, unlinks: { 20: ['10'] } }).get('10'), { usedBy: ['21'] }, 'extra.json の links / unlinks');
 console.log('links テスト OK');
 
+// セットの中身・同じ商品の別の売り方
+const { buildSets, toyKey, contentKey } = await import('./build.mjs');
+assert.equal(toyKey('SUPER BEST 変身ベルト DXデンオウベルト'), 'デンオウベルト');
+assert.equal(toyKey('変身ベルト ver.20th DXエボルドライバー'), 'エボルドライバー');
+assert.equal(toyKey('COMPLETE SELECTION MODIFICATION OOO DRIVER（CSMオーズドライバー）【2次：2018年7月発送】'), 'OOODRIVER', 'CSM の別名カッコと【】は外す');
+assert.notEqual(toyKey('CSM戦極ドライバー EDITION（シルバー）'), toyKey('CSM戦極ドライバー EDITION（イエロー）'), '色違いは別');
+assert.equal(contentKey('変身ベルト DXマイスドライバー…1'), 'マイスドライバー');
+assert.equal(contentKey('アサルトウルフプログライズキー本体…１'), 'アサルトウルフプログライズキー');
+const key1 = { id: '30', name: 'DXアサルトウルフプログライズキー', price: 2750 };
+const key1pb = { id: 'pb1000137920', name: 'DXアサルトウルフプログライズキー', price: 2750 };
+const key2 = { id: '31', name: 'DXシャイニングホッパープログライズキー', price: 2530 };
+const set1 = { id: '40', name: 'DXシャイニングホッパープログライズキー＆アサルトウルフプログライズキーセット', price: 5280 };
+const set2 = { id: '41', name: 'DXなりきりセット', price: 9000, contents: ['シャイニングホッパープログライズキー…1', 'アサルトウルフプログライズキー…1'] };
+const memo = { id: '42', name: 'DXメモリアルアサルトウルフプログライズキー＆台座セット', price: 6000 };
+const csmSet = { id: '43', name: 'CSMアサルトウルフプログライズキー＆台座セット', price: 30000 };
+const single = { id: '44', name: 'DXアサルトグリップつきキー', price: 3000, contents: ['アサルトウルフプログライズキー…1'] };
+const st = buildSets([key1, key1pb, key2, set1, set2, memo, csmSet, single]);
+assert.deepEqual(st.get('40').parts.sort(), ['30', '31'], '名前から中身（同じ物の売り方違いは公式の 1 つだけ）');
+assert.deepEqual(st.get('41').parts.sort(), ['30', '31'], 'セット内容から中身');
+assert.equal(st.get('42')?.parts, undefined, '名前の途中（メモリアル〜）は数えない');
+assert.equal(st.get('43')?.parts, undefined, 'CSM と DX は混ぜない');
+assert.deepEqual(st.get('30').alts, ['pb1000137920'], '同じ名前は別の売り方');
+assert.deepEqual(buildSets([key1, key2, set1], { unsets: { 40: ['31'] }, sets: { 40: ['30'] } }).get('40').parts, ['30'], 'extra.json の sets / unsets');
+assert.equal(buildSets([key1, key1pb], { notAlts: ['pb1000137920'] }).get('30'), undefined, 'notAlts');
+console.log('sets テスト OK');
+
 // 商品ごとの履歴
 const { addHistory } = await import('./changes.mjs');
 const hb = new Map([['1', { id: '1' }], ['2', { id: '2', history: [{ date: '2026-01-01', kind: 'start', from: null, to: '2026-01-01' }] }]]);

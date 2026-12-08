@@ -343,17 +343,201 @@ function loadOwn() {
     own = new Set();
   }
 }
-function toggleOwn(id) {
-  if (own.has(id)) {
-    own.delete(id);
-    buys.delete(id);
+// ✓ を付ける。via はセットで買ったときのセットの ID（中身の買った記録は 0 円にして、お金を二重に数えない）
+function addOwn(id, via = null) {
+  own.add(id);
+  if (via) {
+    buys.set(id, { price: 0, date: buys.get(via)?.date || TODAY });
+    ownVia.set(id, via);
   } else {
-    own.add(id);
     // 買った記録: とりあえず定価と今日の日付で作る（詳細画面で直せる）
     if (!buys.has(id)) buys.set(id, { price: toys.find((t) => t.id === id)?.price ?? null, date: TODAY });
+    ownVia.delete(id);
   }
+}
+function saveOwnAll() {
   storageSet(OWN_KEY, JSON.stringify([...own]));
   saveBuys();
+  saveOwnVia();
+}
+// ✓ を外す。セットを外したときは、そのセットで付けた中身の ✓ も外す。外した ID を返す
+function removeOwn(id) {
+  const out = [id];
+  own.delete(id);
+  buys.delete(id);
+  ownVia.delete(id);
+  for (const [p, s] of [...ownVia]) {
+    if (s !== id) continue;
+    own.delete(p);
+    buys.delete(p);
+    ownVia.delete(p);
+    out.push(p);
+  }
+  saveOwnAll();
+  return out;
+}
+// ✓ ボタンを押したとき。セット商品や、セットにも入っている・別の売り方がある商品は「どれで買った？」を出す
+function tapOwn(id) {
+  const t = toys.find((x) => x.id === id);
+  if (!t) return;
+  if (own.has(id)) {
+    const off = removeOwn(id);
+    off.forEach(syncOwn);
+    if (off.length > 1) toast(`セットの中身 ${off.length - 1} 点の ✓ も外しました`);
+    return;
+  }
+  if (t.parts?.length) return openBuyHow(t, t);
+  const { singles, sets } = buyChoices(t);
+  if (singles.length > 1 || sets.length) return openBuyHow(t);
+  addOwn(id);
+  saveOwnAll();
+  syncOwn(id);
+}
+
+// ---------- セット商品・同じ商品の別の売り方 ----------
+// list.json の parts（セットに入っている単品）・alts（同じおもちゃの別の売り方）は scraper/build.mjs の buildSets が作る。
+// セットで買った中身は、どのセットで買ったかを ownVia に覚えておく（セットの ✓ を外したら中身も外すため）
+const OWN_VIA_KEY = 'riderToy.ownVia';
+let ownVia = new Map(); // 中身の ID -> セットの ID
+let inSets = new Map(); // 単品の ID -> その単品が入っているセットの ID
+function loadOwnVia() {
+  try {
+    const o = JSON.parse(storageGet(OWN_VIA_KEY) || '{}');
+    ownVia = new Map(Object.entries(o && typeof o === 'object' ? o : {}).map(([a, b]) => [String(a), String(b)]).filter(([a]) => own.has(a)));
+  } catch {
+    ownVia = new Map();
+  }
+}
+function saveOwnVia() {
+  storageSet(OWN_VIA_KEY, JSON.stringify(Object.fromEntries(ownVia)));
+}
+function buildSetIndex() {
+  inSets = new Map();
+  for (const t of toys) {
+    for (const p of t.parts || []) {
+      if (!inSets.has(p)) inSets.set(p, []);
+      inSets.get(p).push(t.id);
+    }
+  }
+}
+const byIds = (ids) => (Array.isArray(ids) ? ids.map((id) => toys.find((x) => x.id === id)).filter(Boolean) : []);
+// 「どれで買った？」の候補: 同じおもちゃの売り方（自分を含む）と、それらが入っているセット
+function buyChoices(t) {
+  const singles = [t, ...byIds(t.alts)];
+  const sets = byIds([...new Set(singles.flatMap((x) => inSets.get(x.id) || []))]).sort(compare('dateDesc'));
+  return { singles, sets };
+}
+
+// どれで買ったかを選ぶ画面。set を渡すと、そのセットの中身を選ぶ画面から始める
+function openBuyHow(t, set = null) {
+  const dlg = $('#buyHow');
+  const body = $('#buyHowBody');
+  const meta = (x) =>
+    [fmtPrice(x.price), x.releaseDate ? fmtDate(x.releaseDate) : x.releaseMonth ? fmtMonth(x.releaseMonth) : '', x.isPremiumBandai ? 'プレバン' : '']
+      .filter(Boolean)
+      .join(' ・ ');
+  const head = (label) => `
+    <div class="detail-head"><p class="detail-rider">${esc(label)}</p>
+      <button type="button" class="icon-btn detail-close" data-bh-close aria-label="閉じる">×</button></div>`;
+  const draw = () => {
+    if (set) {
+      const parts = byIds(set.parts);
+      body.innerHTML = `${head('このセットに入っている物')}
+        <h2 class="detail-name">${esc(set.name)}</h2>
+        <p class="help-note">${esc(meta(set))}</p>
+        <div class="bh-list">${parts
+          .map(
+            (p) => `<label class="bh-item bh-check">
+              <input type="checkbox" data-bh-part="${esc(p.id)}" ${own.has(p.id) ? 'checked disabled' : 'checked'}>
+              ${thumbImg(p, 56)}
+              <span class="bh-text"><span class="bh-name">${esc(p.name)}</span><span class="bh-meta">${own.has(p.id) ? 'もう持ってる' : esc(meta(p))}</span></span>
+            </label>`
+          )
+          .join('')}</div>
+        <p class="help-note">チェックした物にも ✓ が付きます。使ったお金はセットの値段だけを数えます（中身は 0 円で記録）。</p>
+        <div class="detail-buttons">
+          <button type="button" class="sub-btn bh-main" data-bh-ok>このセットで買った ✓</button>
+          ${set !== t ? '<button type="button" class="sub-btn" data-bh-back>← 戻る</button>' : ''}
+        </div>`;
+      return;
+    }
+    const { singles, sets } = buyChoices(t);
+    const item = (x, attr, sub) => `
+      <button type="button" class="bh-item" ${attr}="${esc(x.id)}" ${own.has(x.id) ? 'disabled' : ''}>
+        ${thumbImg(x, 56)}
+        <span class="bh-text"><span class="bh-name">${esc(x.name)}</span><span class="bh-meta">${own.has(x.id) ? 'もう持ってる' : esc(sub)}</span></span>
+        <span class="bh-go" aria-hidden="true">›</span>
+      </button>`;
+    body.innerHTML = `${head('どれで買いましたか？')}
+      <h2 class="detail-name">${esc(t.name)}</h2>
+      <h3 class="sub">単品で買った</h3>
+      <div class="bh-list">${singles.map((x) => item(x, 'data-bh-single', meta(x))).join('')}</div>
+      ${
+        sets.length
+          ? `<h3 class="sub">セットで買った</h3>
+            <div class="bh-list">${sets.map((s) => item(s, 'data-bh-set', `${meta(s)} ／ 中身：${byIds(s.parts).map((p) => p.name).join('、')}`)).join('')}</div>
+            <p class="help-note">セットを選ぶと、セットに入っている物にもまとめて ✓ が付きます。</p>`
+          : ''
+      }`;
+  };
+  draw();
+  body.onclick = (e) => {
+    if (e.target.closest('[data-bh-close]')) return dlg.close();
+    const single = e.target.closest('[data-bh-single]');
+    if (single) {
+      const id = single.dataset.bhSingle;
+      addOwn(id);
+      saveOwnAll();
+      syncOwn(id);
+      dlg.close();
+      if (id !== t.id) toast(`「${toys.find((x) => x.id === id)?.name}」に ✓ を付けました`);
+      return;
+    }
+    const s = e.target.closest('[data-bh-set]');
+    if (s) {
+      set = toys.find((x) => x.id === s.dataset.bhSet);
+      draw();
+      return;
+    }
+    if (e.target.closest('[data-bh-back]')) {
+      set = null;
+      draw();
+      return;
+    }
+    if (e.target.closest('[data-bh-ok]')) {
+      const picked = [...body.querySelectorAll('[data-bh-part]:checked:not(:disabled)')].map((c) => c.dataset.bhPart);
+      if (!own.has(set.id)) addOwn(set.id);
+      picked.forEach((p) => addOwn(p, set.id));
+      saveOwnAll();
+      [set.id, ...picked].forEach(syncOwn);
+      dlg.close();
+      toast(picked.length ? `セットと中身 ${picked.length} 点に ✓ を付けました` : 'セットに ✓ を付けました');
+    }
+  };
+  dlg.onclick = (e) => {
+    if (e.target === dlg) dlg.close(); // 外側（暗いところ）を押したら閉じる
+  };
+  if (!dlg.open) dlg.showModal();
+  dlg.scrollTop = 0;
+}
+
+let toastTimer;
+function toast(msg) {
+  let el = $('#toast');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'toast';
+    el.className = 'toast';
+    el.setAttribute('role', 'status');
+    document.body.append(el);
+  }
+  el.textContent = msg;
+  el.hidden = false;
+  // 詳細などのダイアログが開いていると下に隠れるので、開いているダイアログの中に出す
+  const top = [...document.querySelectorAll('dialog[open]')].pop();
+  (top || document.body).append(el);
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => (el.hidden = true), 2500);
 }
 
 // ---------- 買った値段と日付 ----------
@@ -381,9 +565,11 @@ function saveBuys() {
 function buyBoxHtml(t) {
   if (!own.has(t.id)) return '<div id="buyBox"></div>';
   const b = buys.get(t.id) || { price: null, date: '' };
+  const via = ownVia.has(t.id) ? toys.find((x) => x.id === ownVia.get(t.id)) : null;
   return `
     <div id="buyBox" class="buy-box">
       <h3 class="sub">買った記録</h3>
+      ${via ? `<p class="help-note via-note">「<button type="button" class="link-btn" data-rel="${esc(via.id)}">${esc(via.name)}</button>」で買った物です（お金はセットの方で数えるので 0 円）。</p>` : ''}
       <div class="buy-fields">
         <label><span>値段</span><input type="number" inputmode="numeric" min="0" step="1" data-buy-price="${esc(t.id)}" value="${b.price ?? ''}" placeholder="${t.price ?? ''}">円</label>
         <label><span>買った日</span><input type="date" data-buy-date="${esc(t.id)}" value="${esc(b.date)}" max="${TODAY}"></label>
@@ -1235,7 +1421,7 @@ function relRow(list) {
     .join('')}</div>`;
 }
 function relatedHtml(t) {
-  const list = relatedItems(t, new Set([...(t.uses || []), ...(t.usedBy || [])]));
+  const list = relatedItems(t, new Set([...(t.uses || []), ...(t.usedBy || []), ...(t.parts || []), ...(t.alts || []), ...(inSets.get(t.id) || [])]));
   if (!list.length) return '';
   const title = t.category === 'belt' ? '同じ作品のキーアイテム・変身ベルト' : `同じ作品の${CAT_LABEL[t.category] || 'その他'}`;
   return `<h3 class="sub">${esc(title)}</h3>${relRow(list)}`;
@@ -1256,6 +1442,20 @@ function linksHtml(t) {
         : ''
     }
     <p class="help-note links-note">公式の商品説明にベルトの名前が出てくる商品を結んでいます（ほかのベルトでも遊べる物や、載っていない物もあります）。</p>`;
+}
+
+// セットの中身・この商品が入っているセット・同じ商品の別の売り方（scraper/build.mjs の buildSets が作る）
+function setsHtml(t) {
+  const parts = byIds(t.parts);
+  const { sets } = buyChoices(t);
+  const alts = byIds(t.alts);
+  if (!parts.length && !sets.length && !alts.length) return '';
+  const owned = parts.filter((x) => own.has(x.id)).length;
+  return `
+    ${parts.length ? `<h3 class="sub">📦 このセットに入っている物 <small class="sub-count">${parts.length}点${owned ? ` ・ 持ってる ${owned}` : ''}</small></h3>${relRow(parts)}` : ''}
+    ${sets.length ? `<h3 class="sub">📦 これが入っているセット</h3>${relRow(sets)}` : ''}
+    ${alts.length ? `<h3 class="sub">🔁 同じ商品の別の売り方</h3>${relRow(alts)}` : ''}
+    <p class="help-note links-note">商品名とセット内容から自動で結んでいます。✓ を押すと、単品で買ったかどのセットで買ったかを選べます。</p>`;
 }
 
 // これまでの動き: スクレイパーが積んだ history（予約開始・再販・価格・発売日）に、
@@ -1339,6 +1539,7 @@ function showDetail(base, more) {
       ${icsEvents(t).length ? `<button type="button" class="sub-btn" data-ics="${esc(t.id)}">📅 カレンダーに追加</button>` : ''}
     </div>
     ${linksHtml(t)}
+    ${setsHtml(t)}
     ${relatedHtml(t)}
     <a class="official" href="${esc(t.url)}" target="_blank" rel="noopener">${t.url.includes('p-bandai.jp') ? 'プレミアムバンダイで見る ↗' : '公式ページで見る ↗'}</a>
   `;
@@ -1710,8 +1911,7 @@ function bindEvents() {
     const ownB = e.target.closest('[data-own]');
     if (ownB) {
       e.stopPropagation();
-      toggleOwn(ownB.dataset.own);
-      syncOwn(ownB.dataset.own);
+      tapOwn(ownB.dataset.own);
       return;
     }
     const fav = e.target.closest('[data-fav]');
@@ -1819,10 +2019,7 @@ function bindEvents() {
       syncFav(fav.dataset.fav);
     }
     const ownB = e.target.closest('[data-own]');
-    if (ownB) {
-      toggleOwn(ownB.dataset.own);
-      syncOwn(ownB.dataset.own);
-    }
+    if (ownB) tapOwn(ownB.dataset.own);
     const rel = e.target.closest('[data-rel]');
     if (rel) {
       openDetail(rel.dataset.rel);
@@ -1901,7 +2098,7 @@ const cleanIds = (arr) => [...new Set((arr || []).map(String).filter((id) => ID_
 
 function exportText() {
   const budget = loadBudget();
-  return JSON.stringify({ app: 'rider-toy', v: 3, wish: [...wish], own: [...own], buys: Object.fromEntries(buys), ...(budget ? { budget } : {}) });
+  return JSON.stringify({ app: 'rider-toy', v: 3, wish: [...wish], own: [...own], buys: Object.fromEntries(buys), ...(ownVia.size ? { ownVia: Object.fromEntries(ownVia) } : {}), ...(budget ? { budget } : {}) });
 }
 function wishShareUrl() {
   return `${SITE_URL}?wish=${[...wish].map(encodeURIComponent).join(',')}`;
@@ -1916,7 +2113,12 @@ function parseImport(text) {
       const b = o.buys && typeof o.buys === 'object' ? o.buys : {};
       const ownIds = cleanIds(o.own);
       const budget = Number.isFinite(Number(o.budget)) && Number(o.budget) > 0 ? Math.round(Number(o.budget)) : null;
-      return { wish: cleanIds(o.wish), own: ownIds, buys: Object.fromEntries(ownIds.filter((id) => b[id]).map((id) => [id, cleanBuy(b[id])])), budget };
+      const via = o.ownVia && typeof o.ownVia === 'object' ? o.ownVia : {};
+      return {
+        wish: cleanIds(o.wish), own: ownIds, budget,
+        buys: Object.fromEntries(ownIds.filter((id) => b[id]).map((id) => [id, cleanBuy(b[id])])),
+        ownVia: Object.fromEntries(ownIds.filter((id) => ID_RE.test(String(via[id] || ''))).map((id) => [id, String(via[id])])),
+      };
     }
   } catch {}
   const m = /[?&]wish=([^&#\s]*)/.exec(t);
@@ -1932,6 +2134,8 @@ function mergeLists(data) {
   data.own.forEach((id) => own.add(id));
   // 買った記録は、こちらにまだない分だけ足す（今ある記録は上書きしない）
   for (const [id, b] of Object.entries(data.buys || {})) if (!buys.has(id)) buys.set(id, b);
+  for (const [id, s] of Object.entries(data.ownVia || {})) if (!ownVia.has(id)) ownVia.set(id, s);
+  saveOwnVia();
   if (data.budget && !loadBudget()) storageSet(BUDGET_KEY, String(data.budget));
   storageSet(WISH_KEY, JSON.stringify([...wish]));
   storageSet(OWN_KEY, JSON.stringify([...own]));
@@ -2226,6 +2430,7 @@ async function loadData(fresh = false) {
   for (const c of changes) if (c.date > since && CHANGE[c.kind] && !latestChange.has(c.id)) latestChange.set(c.id, c);
   if (!toysRes.ok) throw new Error('データを読み込めませんでした');
   toys = await toysRes.json();
+  buildSetIndex();
   const meta = metaRes && metaRes.ok ? await metaRes.json() : null;
   if (meta?.lastUpdated) {
     const d = new Date(meta.lastUpdated);
@@ -2283,6 +2488,7 @@ async function main() {
     loadWish();
     loadOwn();
     loadBuys();
+    loadOwnVia();
     buildChips();
     bindEvents();
     checkFresh();
