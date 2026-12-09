@@ -278,7 +278,7 @@ function filtered() {
     if (state.shop === 'pb' && !t.isPremiumBandai) return false;
     if (state.shop === 'general' && t.isPremiumBandai) return false;
     if (state.newOnly && !isNew(t)) return false;
-    if (state.own === 'no' && own.has(t.id)) return false;
+    if (state.own === 'no' && hasIt(t.id)) return false;
     if (state.own === 'yes' && !own.has(t.id)) return false;
     if (words.length) {
       const hay = hayOf(t);
@@ -419,6 +419,17 @@ function buildSetIndex() {
       inSets.get(p).push(t.id);
     }
   }
+}
+// 集め具合で「持ってる」に数えるか: ✓ を付けた物・同じおもちゃの別の売り方（alts）に ✓・それが入っているセットに ✓。
+// セットそのものは、中身を単品で全部持っていても数えない（セットに ✓ のときだけ）
+const toyIndex = { list: null, map: null };
+function hasIt(id, have = own) {
+  if (have.has(id)) return true;
+  if (toyIndex.list !== toys) Object.assign(toyIndex, { list: toys, map: new Map(toys.map((x) => [x.id, x])) });
+  const t = toyIndex.map.get(id);
+  if (!t) return false;
+  const same = [id, ...(t.alts || [])];
+  return same.some((x) => have.has(x) || (inSets.get(x) || []).some((s) => have.has(s)));
 }
 const byIds = (ids) => (Array.isArray(ids) ? ids.map((id) => toys.find((x) => x.id === id)).filter(Boolean) : []);
 // 「どれで買った？」の候補: 同じおもちゃの売り方（自分を含む）と、それらが入っているセット
@@ -997,8 +1008,9 @@ function moreInGroup(index) {
 // 数え方はしぼりこみ（作品・カテゴリ）と同じなので、「足りない物」ボタンで同じ件数の一覧が出る
 function collectionStats() {
   const groups = new Map(); // "作品|カテゴリ" -> { rider, cat, total, owned }
+  const has = new Map(toys.map((t) => [t.id, hasIt(t.id)]));
   for (const t of toys) {
-    if (!own.has(t.id)) continue;
+    if (!has.get(t.id)) continue;
     const key = `${riderKey(t)}|${t.category}`;
     if (!groups.has(key)) groups.set(key, { rider: riderKey(t), cat: t.category, total: 0, owned: 0 });
   }
@@ -1006,7 +1018,7 @@ function collectionStats() {
     for (const t of toys) {
       if (!riderKeysOf(t).includes(g.rider) || !catsOf(t).includes(g.cat)) continue;
       g.total++;
-      if (own.has(t.id)) g.owned++;
+      if (has.get(t.id)) g.owned++;
     }
   }
   const order = orderedRiderKeys(new Set([...groups.values()].map((g) => g.rider)));
@@ -1021,7 +1033,7 @@ function renderCollection() {
   if (!stats.length) return '';
   return `
     <section class="collection">
-      <h2 class="news-title">集め具合 <small>持ってる ✓ を付けた作品・カテゴリ</small></h2>
+      <h2 class="news-title">集め具合 <small>持ってる ✓ を付けた作品・カテゴリ（同じ商品の別の売り方・✓ を付けたセットの中身も持ってるに数えます）</small></h2>
       <ul class="col-list">${stats
         .map((g) => {
           const pct = Math.round((g.owned / g.total) * 100);
@@ -1054,7 +1066,7 @@ function openColCard(rider, cat, have = own, shared = false) {
   const list = colItems(rider, cat);
   if (!list.length) return;
   const ids = new Set(list.map((t) => t.id));
-  const mine = new Set([...have].filter((id) => ids.has(id)));
+  const mine = new Set([...ids].filter((id) => hasIt(id, have)));
   colCardState = { rider, cat, have: mine, shared };
   const pct = Math.round((mine.size / list.length) * 100);
   const title = `${riderLabel(rider)} の ${CAT_LABEL[cat] || 'その他'}`;
